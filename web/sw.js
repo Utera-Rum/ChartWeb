@@ -1,7 +1,7 @@
 // 画面の部品だけをキャッシュする。価格データ(bitbank)は常に最新を取るのでキャッシュしない。
 // 通信できるときは常に最新のファイルを使い、オフラインのときだけキャッシュで開く。
-const CACHE = "chartweb-v2";
-const SHELL = ["./", "index.html", "style.css", "app.js", "indicators.js", "signals.js", "datafeed.js", "srlines.js", "manifest.webmanifest", "icon.svg", "icon-192.png", "icon-512.png", "apple-touch-icon.png"];
+const CACHE = "chartweb-v3";
+const SHELL = ["./", "index.html", "style.css", "app.js", "state.js", "dom.js", "cache.js", "overlays.js", "watch.js", "panels.js", "indicators.js", "signals.js", "datafeed.js", "srlines.js", "levels.js", "tools.js", "manifest.webmanifest", "icon.svg", "icon-192.png", "icon-512.png", "apple-touch-icon.png"];
 const LIB = "https://cdn.jsdelivr.net/npm/lightweight-charts@4.2.0/";
 
 self.addEventListener("install", (e) => {
@@ -21,7 +21,8 @@ self.addEventListener("fetch", (e) => {
   const sameOrigin = url.origin === self.location.origin;
   if (!sameOrigin && !req.url.startsWith(LIB)) return; // bitbank などはそのまま通す
   e.respondWith(
-    fetch(req)
+    // 自分のサイトのファイルは、毎回サーバーに新しいか確かめる（公開直後に、古いファイルと新しいファイルが混ざらないように）
+    (sameOrigin ? fetch(req.url, { cache: "no-cache" }) : fetch(req))
       .then((res) => {
         if (res.ok) {
           const copy = res.clone();

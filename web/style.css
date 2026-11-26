@@ -90,6 +90,103 @@ fieldset label { display: flex; align-items: center; gap: 8px; min-height: 36px;
 .row { display: flex; gap: 8px; margin-top: 14px; align-items: center; }
 .grow { flex: 1; }
 
+[hidden] { display: none !important; }
+.muted { color: var(--muted); font-size: 12px; margin: 6px 0; }
+.zero { color: var(--muted); }
+.warn { color: #e8b04a; font-size: 13px; margin: 6px 0; }
+.hint { margin: 2px 0 6px; color: #e8b04a; font-size: 12px; }
+
+/* 現在値の帯 */
+#pair { max-width: 44vw; }
+#chg { display: flex; flex-wrap: wrap; column-gap: 6px; background: none; border: 0; border-radius: 0; padding: 0; min-height: 0; text-align: left; font-size: 11.5px; align-self: flex-start; }
+#chg span { white-space: nowrap; }
+#settingsBtn { flex: none; }
+#stats { display: flex; flex-wrap: wrap; gap: 2px 14px; font-size: 12px; color: var(--muted); font-variant-numeric: tabular-nums; padding-bottom: 4px; }
+#stats .up { color: var(--up); }
+#stats .down { color: var(--down); }
+
+#views { display: grid; grid-template-columns: repeat(3, 1fr); border: 1px solid var(--line); border-radius: 10px; overflow: hidden; margin: 2px 0 6px; }
+#views button, .seg button { border: 0; border-radius: 0; background: var(--panel); }
+#views button[aria-pressed="true"], .seg button[aria-pressed="true"], #watchEdit[aria-pressed="true"] { background: var(--accent); color: #fff; }
+
+#views button { min-height: 32px; padding: 3px 8px; }
+#haText { color: var(--muted); font-size: 12px; margin: 6px 0 0; }
+#haText:empty { display: none; }
+
+/* 時間足の並び */
+#strip { display: flex; align-items: center; gap: 6px; overflow-x: auto; padding: 2px 0; scrollbar-width: none; }
+#strip button { display: flex; align-items: baseline; gap: 6px; flex: none; min-height: 32px; padding: 2px 10px; font-variant-numeric: tabular-nums; }
+#strip button[aria-pressed="true"] { border-color: var(--accent); }
+#strip small { color: var(--muted); }
+.dir { font-size: 12px; white-space: nowrap; }
+
+.fg { display: flex; align-items: center; flex-wrap: wrap; gap: 4px 8px; font-size: 12px; color: var(--muted); padding: 4px 0; }
+.meter { position: relative; width: 90px; height: 4px; border-radius: 2px; background: linear-gradient(90deg, #ef5350, #ff9800, #8b93a7, #8bc34a, #26a69a); opacity: 0.9; }
+.meter i { position: absolute; top: -3px; width: 4px; height: 10px; margin-left: -2px; border-radius: 2px; border: 1px solid #fff; }
+
+/* 開閉パネル */
+.panel { margin-top: 10px; border: 1px solid var(--line); border-radius: 8px; padding: 0 10px; }
+.panel summary { cursor: pointer; font-weight: 600; font-size: 15px; padding: 10px 0; }
+.panel[open] { padding-bottom: 8px; }
+.panel p { margin: 6px 0; }
+input, select { font-size: 16px; } /* 16px未満だとiPhoneで入力時に画面が拡大される */
+input:not([type="checkbox"]):not([type="radio"]), .grid select, .addrow select, .toolbar select { background: var(--bg); border: 1px solid var(--line); border-radius: 8px; padding: 6px 8px; min-height: 40px; }
+.grid select { width: 100%; color: var(--text); }
+input:disabled { opacity: 0.45; }
+button:disabled { opacity: 0.45; cursor: default; }
+
+.scroll { overflow-x: auto; }
+table { border-collapse: collapse; width: 100%; font-variant-numeric: tabular-nums; }
+.history { font-size: 11px; white-space: nowrap; }
+.history th, .history td { padding: 8px 2px; border-top: 1px solid var(--line); text-align: right; }
+.history th:first-child, .history td:first-child { text-align: left; }
+.history tbody tr { cursor: pointer; }
+
+dl { display: grid; grid-template-columns: auto 1fr; gap: 4px 12px; margin: 8px 0; }
+dt { color: var(--muted); font-size: 12px; align-self: center; }
+dd { margin: 0; font-variant-numeric: tabular-nums; }
+
+.lines { list-style: none; margin: 0; padding: 0; }
+.lines li { display: flex; align-items: center; gap: 10px; padding: 4px 0; border-top: 1px solid var(--line); }
+.lines li span { flex: 1; margin: 0; }
+.addrow { display: flex; align-items: center; gap: 8px; margin: 8px 0; }
+.addrow input { flex: 1; min-width: 0; }
+
+/* ウォッチリスト */
+.toolbar { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 8px; padding: 4px 0 8px; }
+.seg { display: flex; border: 1px solid var(--line); border-radius: 8px; overflow: hidden; }
+.total { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 12px; background: var(--panel); border-radius: 8px; padding: 8px 12px; margin-bottom: 8px; }
+.total .muted { margin: 0; }
+.wlist { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 6px; }
+.wlist li { display: flex; gap: 6px; }
+.wmain { display: grid; grid-template-columns: minmax(0, 1.2fr) minmax(0, 1.2fr) auto auto; align-items: center; gap: 2px 8px; flex: 1; min-width: 0; text-align: left; padding: 8px 10px; }
+.wmain > span { display: flex; flex-direction: column; min-width: 0; line-height: 1.35; }
+.wmain small { font-size: 11px; white-space: nowrap; }
+.wprice { text-align: right; font-variant-numeric: tabular-nums; }
+.wjudge { align-items: center; min-width: 62px; }
+.wjudge .pill { font-size: 12px; padding: 1px 8px; white-space: nowrap; }
+.spark { width: 76px; height: 26px; }
+.wmain .wpnl { grid-column: 1 / -1; font-size: 12px; font-variant-numeric: tabular-nums; }
+.wdel { color: var(--down); }
+.matrix { font-size: 13px; }
+.matrix th, .matrix td { border-top: 1px solid var(--line); padding: 4px 2px; text-align: center; }
+.matrix tbody th { text-align: left; }
+.matrix td button { width: 100%; min-width: 40px; padding: 4px 0; font-weight: 700; }
+.matrix td button.up { color: var(--up); }
+.matrix td button.down { color: var(--down); }
+.matrix .dir { font-size: 11px; }
+
+/* 数量の計算 */
+#view-calc h2 { font-size: 16px; margin: 6px 0; }
+#view-calc fieldset { margin-top: 12px; }
+.result { background: var(--panel); border-radius: 8px; padding: 10px 12px; margin-top: 12px; }
+.result p { margin: 0 0 4px; }
+.result .big { font-size: 22px; font-weight: 700; font-variant-numeric: tabular-nums; }
+
+@media (max-width: 420px) {
+  .spark { width: 58px; }
+}
+
 @media (prefers-reduced-motion: no-preference) {
   button { transition: background-color 0.12s; }
 }

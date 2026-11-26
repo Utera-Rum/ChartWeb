@@ -4,8 +4,13 @@ bitbank のチャートと売買判定を見る静的サイト（ビルドなし
 PC用の chartapp（`Z:\UlteraProjects\chartapp`）の判定ロジックを JavaScript に移したもの。
 
 ## 構成
-- `web/` … 公開する静的ファイルだけ。`app.js`(画面) / `indicators.js` / `signals.js` / `srlines.js` / `datafeed.js` / `sw.js`
-- `web/srlines.js` … **サポート／抵抗ライン**（チャートの「S/R」ボタン。初期はオン）。chartapp の `sr_lines.py` と同じ計算で、**見ている時間足に関係なく日足1500本**（`fetchHistory(pair, "1d", 1500)`）から価格帯を選び、`createPriceLine` で引く（サポート=重要は赤・その他は青、抵抗=重要はオレンジ・その他は紫。重要は太線）。銘柄ごとに6時間キャッシュ（`srCache`）、取得に失敗したら5分は取り直さない（`srFailedAt`）。足が60本未満は引かない。chartapp の「毎朝の自動更新」（`tools/update_sr_lines.py`）とは別に、ブラウザが毎回計算する（PCが止まっていても動く。手で引いた線は反映されない）
+- `web/` … 公開する静的ファイルだけ。`app.js`(画面の組み立て・チャート・定期更新) / `overlays.js`(重ねる線・雲・出来高帯) / `watch.js`(ウォッチリスト・時間足の並び) / `panels.js`(履歴・建値・水平線・数量の計算) / `state.js`(状態と保存) / `dom.js` / `cache.js`(足の取り置き) / `indicators.js` / `signals.js` / `srlines.js` / `levels.js` / `tools.js` / `datafeed.js` / `sw.js`
+- 画面は「チャート」「ウォッチ」「数量の計算」の3つ（`showView`）。チャートが隠れている間に読み込んだときは、表示したときに `showRecent`（`pendingRecent`）
+- 保存は `localStorage` の `chartweb.v1` だけ（`state.js` の `restore` が、壊れた値を読み捨てる。項目を足したら `SAVED_KEYS` と `restore` に足し、parity.html の確認も直す）。**入力した保有・線は端末の中だけ**。外へ送る処理を足さない
+- ウォッチと時間足の並びは `cache.js` の `getCandles`（300本。取り置きがあれば直近だけ取り直す。同時に3件まで）。表示している画面の分だけ取る。スコアは確定した足（チャート画面と同じ）
+- 目安の線は `overlays.js` の `refresh()` が、いまの状態から全部組み直す（線は名前で持って使い回す）。日足は30分ごとに取り直し、失敗したら2分待つ。上の時間足の移動平均は、目盛りの範囲に入れない（`autoscaleInfoProvider: () => null`）。一目の雲と価格帯別出来高は series primitive で描く。平均足を出すときは、実際の現在値の線を別に引く
+- `levels.js` と `tools.js` は chartapp の `levels.py` / `price_header.py` / `signal_history.py` / `position_size.py` / `heikin.py`、`indicators.js` の `atr` / `heikinAshi` は `indicators.py` と同じ結果にする。**どちらかを変えたら、もう片方と `make_tools_fixture.py` → `parity.html` で一致を確かめる**
+- `web/srlines.js` … **サポート／抵抗ライン**（チャートの「S/R」ボタン。初期はオン）。chartapp の `sr_lines.py` と同じ計算で、**見ている時間足に関係なく日足1500本**（`fetchHistory(pair, "1d", 1500)`）から価格帯を選び、`createPriceLine` で引く（サポート=重要は赤・その他は青、抵抗=重要はオレンジ・その他は紫。重要は太線）。日足は `overlays.js` が30分ごとに取り直し（失敗したら2分待つ）、日足が変わったときだけ線を計算し直す（`srCache`）。足が60本未満は引かない。chartapp の「毎朝の自動更新」（`tools/update_sr_lines.py`）とは別に、ブラウザが毎回計算する（PCが止まっていても動く。手で引いた線は反映されない）
 - `tests/parity.html` … ブラウザで開く。`PARITY OK` がタイトルに出れば合格。JS版の計算が chartapp(Python)版と一致するか＋datafeed の部品
 - `tests/make_fixture.py` … chartapp の indicators.py / signals.py で正解データ `fixture.json` を作る（chartapp の `.venv` の python で実行）
 - `tests/make_sr_fixture.py` … chartapp の `sr_lines.py` で正解データ `sr_fixture.json` を作る（実際の日足4銘柄＋刻みの粗いデータなど11ケース。足のデータごと入れるので、テストは通信しない）
@@ -22,7 +27,8 @@ PC用の chartapp（`Z:\UlteraProjects\chartapp`）の判定ロジックを Java
 - 価格の目盛りをドラッグすると自動調整（`autoScale`）が切れる。銘柄・時間足を切り替えるとき（`clearCharts`）と下のチャートを作り直すとき（`buildSub`）は `autoPrice()` で自動に戻す（戻さないと前の銘柄の価格帯のままになる）。定期更新では戻さない（手で合わせた表示を保つ）
 - チャートの時間軸はUTC表示。日本時間に見せるため時刻に +9時間している（`app.js` の JST）。データ側の時刻はUTC秒のまま
 - bitbank のローソク足APIの日付キーは1時間足以下=YYYYMMDD、4時間足以上=YYYY。古い日付・上場前の年は空かエラーになるので「データなし」扱い
-- APIキーを使う機能（保有資産・取引履歴）は入れない方針。公開サイトにキーを置かない
-- `sw.js` は通信できるときは常に最新を使う（ネットワーク優先）。ファイルを増やしたら `SHELL` の一覧に足す（無いファイルがあると install が失敗する）
+- APIキーを使う機能（保有資産・取引履歴の自動読み込み）は入れない方針。公開サイトにキーを置かない
+- `main` に push すると `web/` が GitHub Pages に公開される。push は、利用者に確認してから
+- `sw.js` は通信できるときは常に最新を使う（ネットワーク優先。自分のサイトのファイルは `cache: "no-cache"` で確かめる）。ファイルを増やしたら `SHELL` の一覧に足す（無いファイルがあると install が失敗する）
 - Lightweight Charts のバージョンを変えるときは `index.html` の `integrity` と `sw.js` の `LIB` も変える
 - ブラウザペインでは Service Worker が登録できない（"An unknown error occurred when fetching the script"）。sw.js の動作は実際のブラウザで確認すること

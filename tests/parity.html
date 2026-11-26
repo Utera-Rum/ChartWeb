@@ -105,6 +105,103 @@ eq("candleKeys 1d: 同じ年", candleKeys("1d", Date.UTC(2026, 0, 2), Date.UTC(2
 eq("toCandle 文字列→数値・ミリ秒→秒", toCandle(["100.5", "110", "90", "105", "2.5", 1794232800123]), { time: 1794232800, open: 100.5, high: 110, low: 90, close: 105, volume: 2.5 });
 eq("merge 同じ時刻は新しい方・時刻順", merge([bar(1), bar(3, 1)], [bar(2), bar(3, 7)]).map((b) => [b.time, b.close]), [[1, 1], [2, 1], [3, 7]]);
 
+// ---- 目安線・現在値の帯・シグナル履歴・数量の計算・平均足（chartapp の各モジュールと突き合わせ）
+{
+  const { heikinAshi, atr } = await import("../web/indicators.js");
+  const LV = await import("../web/levels.js");
+  const T = await import("../web/tools.js");
+  const fx2 = await (await fetch("tools_fixture.json")).json();
+  /** 入れ子の値を比べる（数は相対誤差で。違っていた場所を返す） */
+  const diff = (got, exp, path = "") => {
+    if (typeof exp === "number") return typeof got === "number" && same(got, exp) ? null : `${path}: JS=${got} / Python=${exp}`;
+    if (exp === null) return got === null || got === undefined || Number.isNaN(got) ? null : `${path}: JS=${JSON.stringify(got)} / Python=null`;
+    if (Array.isArray(exp)) {
+      if (!Array.isArray(got) || got.length !== exp.length) return `${path}: 長さ JS=${got && got.length} / Python=${exp.length}`;
+      for (let i = 0; i < exp.length; i++) { const d = diff(got[i], exp[i], `${path}[${i}]`); if (d) return d; }
+      return null;
+    }
+    if (typeof exp === "object") {
+      if (!got || typeof got !== "object") return `${path}: JS=${JSON.stringify(got)} / Python=${JSON.stringify(exp)}`;
+      for (const k of Object.keys(exp)) { const d = diff(got[k], exp[k], `${path}.${k}`); if (d) return d; }
+      return null;
+    }
+    return got === exp ? null : `${path}: JS=${JSON.stringify(got)} / Python=${JSON.stringify(exp)}`;
+  };
+  const group = (name, list) => {
+    const bad = list.map(([label, got, exp]) => diff(got, exp, label)).filter(Boolean);
+    fails.push(...bad.slice(0, 5).map((b) => `${name} ${b}`));
+    log.push(`${bad.length ? "FAIL" : "PASS"} ${name}（${list.length}件）`);
+  };
+
+  for (const c of fx2.indicators) {
+    const d = compute(c.candles);
+    group(`ATR・一目・平均足 ${c.name}`, [
+      ...Object.keys(c.expected).map((k) => [k, d[k], c.expected[k]]),
+      ...c.ha.map((s) => [`haState ${s.i}`, { state: T.haState(d, s.i), text: T.haText(T.haState(d, s.i)) }, { state: s.state, text: s.text }]),
+    ]);
+  }
+  const L = fx2.levels;
+  group("前日前週前月・上の時間足の移動平均", L.cases.flatMap((c, i) => {
+    const daily = c.gap ? L.gapDaily : L.daily;
+    return [
+      [`prev ${i}`, LV.prevLevels(daily, c.now), c.prev],
+      [`htf1d ${i}`, LV.htfMa(L.times, daily, [50, 200], "1d", c.now), c.htf1d],
+      [`htf1w ${i}`, LV.htfMa(L.times, daily, [20, 50], "1w", c.now), c.htf1w],
+    ];
+  }));
+  group("価格帯別出来高", fx2.profile.map((c) => [c.name, LV.volumeProfile(c.candles), c.expected]));
+  group("板の厚い価格帯", fx2.walls.map((c) => [c.name, LV.orderWalls(c.bids, c.asks, c.last), c.expected]));
+  group("建値・損切り・利確", fx2.cost.map((c, i) => [`#${i}`, LV.costLevels(...c.args.map((v) => (v === null ? NaN : v))), c.expected]));
+  group("現在値の帯", fx2.header.map((c) => [`${c.tf} ${c.candles.length}本 ${c.basis}`, T.headerData(c.candles, c.tf, c.dur, c.basis), c.expected]));
+  group("シグナルの履歴", fx2.history.flatMap((c) => {
+    const rows = T.signalHistory(c.candles, c.signal, c.nClosed);
+    return [
+      [`${c.name} rows`, rows.map((r) => ({ i: r.i, side: r.side, price: r.price, m5: r.moves[5], m20: r.moves[20], until: r.until, untilBars: r.untilBars, win: r.win })), c.expected],
+      [`${c.name} summary`, T.summarize(rows), c.summary],
+    ];
+  }));
+  group("ポジションサイズ", fx2.size.map((c, i) => {
+    let got;
+    try { got = T.positionSize(c.input); } catch (e) { got = { error: e.message }; }
+    return [`#${i}`, got, c.expected];
+  }));
+  group("時間足の向き", [
+    ["そろう買い", T.direction([1, 2, 3, null]).text, "買いでそろう"], ["そろう売り", T.direction([-1, -1, -1, -1]).text, "売りでそろう"],
+    ["足りない", T.direction([1, null, null, null]).text, "—"], ["割れ", T.direction([1, -1, 2, 2]).text, "割れている"], ["0まじり", T.direction([1, 1, 0, 0]).text, "—"],
+  ]);
+}
+
+// ---- ウェブ版だけの部品（保存の読み直し・入力の読み取り・恐怖強欲指数・ウォッチリストの行）
+{
+  const check = (name, got, exp) => {
+    const ok = JSON.stringify(got) === JSON.stringify(exp);
+    if (!ok) fails.push(`${name}: got=${JSON.stringify(got)} expected=${JSON.stringify(exp)}`);
+    log.push(`${ok ? "PASS" : "FAIL"} ${name}`);
+  };
+  const { restore, DEFAULT_WATCH } = await import("../web/state.js");
+  const { parseNumber, roundPrice } = await import("../web/dom.js");
+  const { parseFearGreed } = await import("../web/datafeed.js");
+  const { watchRow } = await import("../web/watch.js");
+  const empty = restore(null);
+  check("保存なし → 初期値", [empty.pair, empty.tf, empty.view, empty.watch, empty.holdings, empty.hlines, empty.overlays.cost, empty.overlays.walls], ["btc_jpy", "1h", "chart", DEFAULT_WATCH, {}, {}, true, false]);
+  const old = restore({ pair: "sol_jpy", tf: "4h", sub: "macd", overlays: { ma5: true }, params: { buyTh: 4 } });
+  check("以前の版の保存 → 引き継ぐ", [old.pair, old.tf, old.sub, old.overlays.ma5, old.overlays.sr, old.params.buyTh, old.watch.length], ["sol_jpy", "4h", "macd", true, true, 4, 4]);
+  const bad = restore({ pair: "<img>", tf: "9h", view: "x", watch: ["btc_jpy", "btc_jpy", 5, "evil/..", "eth_jpy"], holdings: { btc_jpy: { qty: -1, avg: 5 }, eth_jpy: { qty: "1", avg: 5 }, xrp_jpy: { qty: 2, avg: 100 }, bad: { qty: 1, avg: 1 } }, hlines: { btc_jpy: [100, -5, "a", null, 200], x: [1] }, overlays: { ha: "yes" }, calc: { capital: 5, risk: -1, leverage: "2" } });
+  check("壊れた保存は読み捨てる", [bad.pair, bad.tf, bad.view, bad.watch, bad.holdings, bad.hlines, bad.overlays.ha, bad.calc], ["btc_jpy", "1h", "chart", ["btc_jpy", "eth_jpy"], { xrp_jpy: { qty: 2, avg: 100 } }, { btc_jpy: [100, 200] }, false, { capital: 5 }]);
+  check("ウォッチは20銘柄まで・空にもできる", [restore({ watch: Array.from({ length: 30 }, (_, i) => `c${i}x_jpy`) }).watch.length, restore({ watch: [] }).watch], [20, []]);
+  check("入力の数字（カンマ・円・全角）", ["9,400,000", "￥1,200円", "０．０５", " 3 ", "", "abc", "-1", "0", "1e3"].map((t) => { const v = parseNumber(t); return Number.isNaN(v) ? null : v; }), [9400000, 1200, 0.05, 3, null, null, null, null, 1000]);
+  check("価格の丸め", [roundPrice(9655902.4), roundPrice(12.3456), roundPrice(0.694123)], [9655902, 12.35, 0.6941]);
+  check("恐怖・強欲指数の読み取り", [parseFearGreed({ data: [{ value: "11", value_classification: "Extreme Fear", timestamp: "100" }] }), parseFearGreed({ data: [{ value: "101" }] }), parseFearGreed({ data: [] }), parseFearGreed(null)], [{ value: 11, label: "極端な恐怖", ts: 100 }, null, null, null]);
+  const c = fx.cases[0].candles;
+  const p = paramsFrom(fx.cases[0].params);
+  const sc = evaluate(compute(c), p).score;
+  const lastT = c[c.length - 1].time;
+  const forming = watchRow(c, "1h", p, lastT + 60);
+  const closed = watchRow(c, "1h", p, lastT + 3600);
+  check("ウォッチの行は確定した足のスコア（形成中の足は除く・価格は最新）", [forming.score, closed.score, forming.history.length, forming.last === c[c.length - 1].close], [sc[sc.length - 2], sc[sc.length - 1], 24, true]);
+  check("足が1本だけなら行を作らない", watchRow(c.slice(0, 1), "1h", p), null);
+}
+
 const result = { ok: fails.length === 0, fails, cases: log.length };
 document.getElementById("log").textContent = log.join("\n") + "\n" + (fails.length ? fails.join("\n") : "全部一致") ;
 window.__result = result;

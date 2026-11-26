@@ -153,6 +153,38 @@ export async function fetchTickers() {
     .filter((t) => Number.isFinite(t.last));
 }
 
+/** 板（注文の一覧） -> {bids: [[価格, 数量], ...], asks: [...]} */
+export async function fetchDepth(pair) {
+  const d = await getJson(`${BASE}/${pair}/depth`);
+  return { bids: d.bids || [], asks: d.asks || [] };
+}
+
+const FEAR_GREED_URL = "https://api.alternative.me/fng/?limit=1";
+const FEAR_GREED_JA = { "Extreme Fear": "極端な恐怖", Fear: "恐怖", Neutral: "中立", Greed: "強欲", "Extreme Greed": "極端な強欲" };
+
+/** 恐怖・強欲指数の応答 -> {value, label, ts} | null */
+export function parseFearGreed(json) {
+  const d = json && json.data && json.data[0];
+  if (!d) return null;
+  const value = Number.parseInt(d.value, 10);
+  if (!(value >= 0 && value <= 100)) return null;
+  return { value, label: FEAR_GREED_JA[d.value_classification] || String(d.value_classification || ""), ts: Number(d.timestamp) || 0 };
+}
+
+/** 暗号資産全体の恐怖・強欲指数（alternative.me）。取れなければ null */
+export async function fetchFearGreed(timeoutMs = 10000) {
+  const ctl = new AbortController();
+  const timer = setTimeout(() => ctl.abort(), timeoutMs);
+  try {
+    const r = await fetch(FEAR_GREED_URL, { signal: ctl.signal, cache: "no-store" });
+    return r.ok ? parseFearGreed(await r.json()) : null;
+  } catch {
+    return null;
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
 /** 表示用の価格（桁数に応じて小数点以下を調整） */
 export function fmtPrice(v) {
   if (!Number.isFinite(v)) return "-";

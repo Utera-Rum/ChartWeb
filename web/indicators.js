@@ -111,6 +111,23 @@ export function shift(a, n) {
   return a.map((_, i) => (i - n >= 0 ? a[i - n] : NaN));
 }
 
+/** ATR（値幅の目安。Wilder 方式）。最初の足は「高値−安値」 */
+export function atr(high, low, close, n = 14) {
+  const tr = high.map((h, i) => (i === 0 ? h - low[i] : Math.max(h - low[i], Math.abs(h - close[i - 1]), Math.abs(low[i] - close[i - 1]))));
+  return ewmAlpha(tr, 1 / n);
+}
+
+/** 平均足（ヘイキンアシ） */
+export function heikinAshi(o, h, l, c) {
+  const close = o.map((v, i) => (v + h[i] + l[i] + c[i]) / 4);
+  const open = nanArray(o.length);
+  if (o.length) open[0] = (o[0] + c[0]) / 2;
+  for (let i = 1; i < o.length; i++) open[i] = (open[i - 1] + close[i - 1]) / 2;
+  const high = h.map((v, i) => Math.max(v, open[i], close[i]));
+  const low = l.map((v, i) => Math.min(v, open[i], close[i]));
+  return { open, high, low, close };
+}
+
 /** candles: [{time, open, high, low, close, volume}] -> 全指標 */
 export function compute(candles) {
   const open = candles.map((c) => c.open);
@@ -130,7 +147,15 @@ export function compute(candles) {
   d.bbUp = bb.up;
   d.bbLo = bb.lo;
   const ich = ichimoku(high, low);
+  d.tenkan = ich.tenkan;
+  d.kijun = ich.kijun;
   d.spanA = ich.spanA;
   d.spanB = ich.spanB;
+  d.atr = atr(high, low, close);
+  const ha = heikinAshi(open, high, low, close);
+  d.haOpen = ha.open;
+  d.haHigh = ha.high;
+  d.haLow = ha.low;
+  d.haClose = ha.close;
   return d;
 }

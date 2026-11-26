@@ -22,33 +22,125 @@
 <body>
 <header>
   <select id="pair" aria-label="銘柄"></select>
-  <div class="px"><span id="price">-</span><span id="chg"></span></div>
+  <div class="px"><span id="price">-</span><button type="button" id="chg" title="タップで変化の基準（前の足／24時間前）を切り替え"></button></div>
   <button id="settingsBtn" aria-label="設定" title="設定">⚙</button>
 </header>
+<div id="stats"></div>
 
-<nav id="tfs" aria-label="時間足"></nav>
+<nav id="views" aria-label="画面"></nav>
 
-<section id="bar" aria-live="polite">
-  <span id="pill" class="pill">…</span>
-  <span id="scoreText"></span>
-  <span id="lastSig"></span>
-</section>
+<main id="view-chart">
+  <nav id="tfs" aria-label="時間足"></nav>
 
-<div class="chips" id="chips"></div>
-<div id="main" class="chart"></div>
+  <section id="bar" aria-live="polite">
+    <span id="pill" class="pill">…</span>
+    <span id="scoreText"></span>
+    <span id="lastSig"></span>
+  </section>
+  <div id="strip" aria-label="時間足の並び（スコア）"></div>
 
-<div class="chips" id="subtabs"></div>
-<div id="sub" class="chart small"></div>
+  <div class="chips" id="chips"></div>
+  <div class="chips" id="lineChips" aria-label="目安の線"></div>
+  <p id="drawHint" class="hint" hidden>チャートをタップした価格に、線を引きます。</p>
+  <div id="main" class="chart"></div>
 
-<section id="detail">
-  <h2><span id="detailTitle">判定の内訳</span> <button id="latestBtn" hidden>最新の足に戻す</button></h2>
-  <ul id="rules"></ul>
-</section>
+  <div class="chips" id="subtabs"></div>
+  <div id="sub" class="chart small"></div>
+
+  <section id="detail">
+    <h2><span id="detailTitle">判定の内訳</span> <button id="latestBtn" hidden>最新の足に戻す</button></h2>
+    <ul id="rules"></ul>
+    <p id="haText"></p>
+    <div class="fg" hidden></div>
+  </section>
+
+  <details id="historyBox" class="panel">
+    <summary>シグナルの履歴</summary>
+    <div id="historyBody"></div>
+  </details>
+
+  <details class="panel">
+    <summary id="holdTitle">自分の建値と損益</summary>
+    <form id="holdForm" autocomplete="off">
+      <div class="grid">
+        <label><span id="holdQtyLabel">数量</span><input id="holdQty" inputmode="decimal"></label>
+        <label>平均取得価格（円）<input id="holdAvg" inputmode="decimal"></label>
+      </div>
+      <div class="row">
+        <button type="button" id="holdDel">消す</button>
+        <span class="grow"></span>
+        <button type="submit" class="primary">保存</button>
+      </div>
+      <p id="holdMsg" class="muted" role="status"></p>
+    </form>
+    <div id="holdOut"></div>
+    <p class="muted">入力した内容は、この端末のブラウザの中だけに保存します（どこへも送りません。PC版とは同期しません）。</p>
+  </details>
+
+  <details class="panel">
+    <summary id="linesTitle">自分で引いた線</summary>
+    <ul id="lineList" class="lines"></ul>
+    <form id="lineForm" class="addrow" autocomplete="off">
+      <input id="linePrice" inputmode="decimal" placeholder="価格（円）" aria-label="線を引く価格">
+      <button type="submit">追加</button>
+    </form>
+    <p id="lineMsg" class="muted" role="status"></p>
+    <p class="muted">チャートの上の「✏ 線を引く」を押してから、チャートをタップしても引けます。この端末のブラウザの中だけに保存します。</p>
+  </details>
+</main>
+
+<main id="view-watch" hidden>
+  <div class="fg" hidden></div>
+  <div class="toolbar">
+    <div class="seg" id="watchModes">
+      <button type="button" data-mode="list">一覧</button>
+      <button type="button" data-mode="matrix">時間足を並べる</button>
+    </div>
+    <label id="watchTfBox">足 <select id="watchTf"></select></label>
+  </div>
+  <div id="watchTotal" class="total" hidden></div>
+  <div id="watchBody"></div>
+  <div class="addrow">
+    <select id="watchAdd" aria-label="追加する銘柄"></select>
+    <button type="button" id="watchAddBtn">追加</button>
+    <span class="grow"></span>
+    <button type="button" id="watchEdit">外す銘柄を選ぶ</button>
+  </div>
+  <p id="watchStatus" class="muted" role="status"></p>
+  <p class="muted">スコアと判定は、確定した足で出します（⚙の設定を使います）。行をタップするとチャートを開きます。通知はありません（通知は PC版・Discord で）。</p>
+</main>
+
+<main id="view-calc" hidden>
+  <h2 id="calcHead">数量の計算</h2>
+  <p class="muted">資金のうち、この取引で最大でどれだけ損してよいかと、損切りの位置から、買う（売る）数量を計算します。銘柄は、いちばん上で選びます。</p>
+  <form id="calcForm" autocomplete="off">
+    <div class="grid">
+      <label>資金（円）<input id="cCapital" inputmode="decimal"></label>
+      <label>許容する損失（%）<input id="cRisk" inputmode="decimal"></label>
+      <label>売買<select id="cSide"><option value="1">買い</option><option value="-1">売り（信用）</option></select></label>
+      <label>建値（円）<input id="cEntry" inputmode="decimal"></label>
+    </div>
+    <div class="row"><button type="button" id="cNow">いまの値を入れる</button></div>
+    <fieldset>
+      <legend>損切りの決め方</legend>
+      <label><input type="radio" name="stopBy" id="cByAtr" checked>ATR（値動きの大きさ）× 倍率</label>
+      <label><input type="radio" name="stopBy" id="cByPrice">損切りの価格を指定</label>
+    </fieldset>
+    <div class="grid">
+      <label>ATRの倍率<input id="cMult" inputmode="decimal"></label>
+      <label>損切りの価格（円）<input id="cStop" inputmode="decimal"></label>
+      <label>手数料（片道 %）<input id="cFee" inputmode="decimal"></label>
+      <label>レバレッジ（1〜2倍）<input id="cLev" inputmode="decimal"></label>
+    </div>
+  </form>
+  <div id="calcOut" class="result" aria-live="polite"></div>
+  <p class="muted">損切りに必ず約定するとは限りません（急な値動きでは、損切りの価格を超えて決済されることがあります）。信用取引では、強制決済が先に来ることもあります。目安の計算で、投資の助言ではありません。</p>
+</main>
 
 <footer>
   <div id="status" role="status"></div>
   <p class="legend">S/R の線（日足から自動で計算）: <span style="color:#f23645">■</span>重要なサポート <span style="color:#2962ff">■</span>サポート <span style="color:#ff9800">■</span>重要な抵抗 <span style="color:#7e57c2">■</span>抵抗</p>
-  <p>データ: bitbank 公開API（遅延・欠けがあり得ます）。売買判定は目安で、投資の助言ではありません。</p>
+  <p>データ: bitbank 公開API（遅延・欠けがあり得ます）。恐怖・強欲指数: alternative.me（暗号資産全体。判定には使いません）。売買判定と目安の線は参考で、投資の助言ではありません。</p>
 </footer>
 
 <dialog id="dlg">

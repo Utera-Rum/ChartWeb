@@ -1,67 +1,34 @@
 // ChartWeb 本体: 画面の組み立て・チャート描画・定期更新
 import { compute, MA_PERIODS } from "./indicators.js";
 import { RULES, defaultParams, paramsFrom, activeRules, evaluate, explain, verdict, lastSignal } from "./signals.js";
-import { TIMEFRAMES, TF_SEC, HISTORY_N, fetchHistory, fetchLatest, fetchTickers, merge, changedFrom, fmtPrice } from "./datafeed.js";
-import { levels as srLevels, lineSpecs, HISTORY_DAYS } from "./srlines.js";
+import { TIMEFRAMES, TF_SEC, HISTORY_N, fetchHistory, fetchLatest, fetchTickers, fetchFearGreed, merge, changedFrom, fmtPrice } from "./datafeed.js";
+import { headerData, haState, haText } from "./tools.js";
+import { S, saveStore, SUBS, VIEWS } from "./state.js";
+import { $, el, pairName, coinName, tone, signed, price, fmtYen, fmtYenSigned, fmtQty, jstText } from "./dom.js";
+import { createOverlays } from "./overlays.js";
+import { initWatch, renderWatch, refreshWatch, renderStrip, refreshStrip } from "./watch.js";
+import { initPanels, renderHistory, renderHolding, renderLines, renderCalc, addLine } from "./panels.js";
 
 const JST = 9 * 3600; // チャートの時間軸はUTC表示なので、9時間足して日本時間に見せる
 const POLL_MS = 15000;
+const WATCH_MS = 30000;
+const STRIP_MS = 60000;
+const WALLS_MS = 10000;
+const FG_MS = 30 * 60 * 1000;
 const SHOW_BARS = 120;
-const STORE_KEY = "chartweb.v1";
 const FIRST_PAIRS = ["btc_jpy", "eth_jpy", "xrp_jpy", "sol_jpy", "astr_jpy", "bnb_jpy", "sui_jpy", "ada_jpy"];
 const MA_COLORS = { 5: "#ffd54f", 20: "#42a5f5", 100: "#ab47bc", 200: "#ff7043" };
-const SUBS = [["rsi", "RSI"], ["macd", "MACD"], ["score", "スコア"]];
+// 上の段: 指標。下の段: 価格の目安線（参考。判定には使わない）
+const CHIPS = [...MA_PERIODS.map((p) => [`ma${p}`, `MA${p}`, MA_COLORS[p]]), ["bb", "BB", "#7e57c2"], ["ichi", "一目", "#4dabf7"], ["ha", "平均足", "#26a69a"], ["sr", "S/R", "#f23645"]];
+const LINE_CHIPS = [["cost", "建値", "#ffb74d"], ["lvDay", "前日", "#90caf9"], ["lvWeek", "前週", "#ce93d8"], ["lvMonth", "前月", "#ffcc80"], ["htf", "上足MA", "#42a5f5"], ["vprof", "出来高帯", "#78909c"], ["walls", "板", "#26a69a"]];
 
-const $ = (id) => document.getElementById(id);
-function el(tag, props = {}, ...kids) {
-  const e = document.createElement(tag);
-  for (const [k, v] of Object.entries(props)) {
-    if (k === "text") e.textContent = v;
-    else if (k === "style") for (const [name, val] of Object.entries(v)) e.style.setProperty(name, val); // "--c" のような変数もここで入る
-    else if (k in e) e[k] = v;
-    else e.setAttribute(k, v);
-  }
-  for (const c of kids) e.append(c);
-  return e;
-}
-
-// ---------------------------------------------------------------- 保存
-function loadStore() {
-  try {
-    return JSON.parse(localStorage.getItem(STORE_KEY)) || {};
-  } catch {
-    return {};
-  }
-}
-function saveStore() {
-  try {
-    localStorage.setItem(STORE_KEY, JSON.stringify({ pair: S.pair, tf: S.tf, sub: S.sub, overlays: S.overlays, params: S.params }));
-  } catch {
-    /* 保存できなくても動く（プライベートブラウズなど） */
-  }
-}
-
-const saved = loadStore();
-const S = {
-  pair: typeof saved.pair === "string" ? saved.pair : "btc_jpy",
-  tf: TF_SEC[saved.tf] ? saved.tf : "1h",
-  sub: SUBS.some(([k]) => k === saved.sub) ? saved.sub : "rsi",
-  overlays: { ma5: false, ma20: true, ma100: false, ma200: true, bb: false, sr: true, ...(saved.overlays || {}) }, // 細かい足でローソクが線に隠れないよう、初期はMA20とMA200だけ（sr=サポート/抵抗ライン）
-  sr: null, // 見ている銘柄のサポート/抵抗（日足から計算）
-  srLines: [], // チャートに引いてある線（createPriceLine の戻り）
-  params: paramsFrom(saved.params),
-  candles: [],
-  d: null, // 指標
-  ev: null, // 判定
-  nClosed: 0,
-  sel: null, // 見ている足の番号（null=最新の確定足）
-  tickers: [],
-  token: 0, // 銘柄・時間足を切り替えたら古い通信の結果を捨てるための番号
-};
+let drawing = false; // 「線を引く」を押して、チャートのタップを待っている
+let pendingRecent = false; // チャートが隠れている間に読み込んだ → 表示したときに最新へ合わせる
+let fearGreed = null;
 
 // ---------------------------------------------------------------- チャート
 const LC = window.LightweightCharts;
-let main, sub, candleSeries, volSeries, lineSeries, subSeries, syncing = false;
+let main, sub, candleSeries, volSeries, lineSeries, subSeries, overlays, syncing = false;
 
 const baseOptions = () => ({
   autoSize: true,
@@ -81,9 +48,13 @@ function buildCharts() {
   });
   volSeries = main.addHistogramSeries({ priceFormat: { type: "volume" }, priceScaleId: "", lastValueVisible: false, priceLineVisible: false });
   volSeries.priceScale().applyOptions({ scaleMargins: { top: 0.82, bottom: 0 } });
+  const thin = { lineWidth: 1, priceLineVisible: false, lastValueVisible: false, crosshairMarkerVisible: false };
   lineSeries = {};
-  for (const p of MA_PERIODS) lineSeries[`ma${p}`] = main.addLineSeries({ color: MA_COLORS[p], lineWidth: 1, priceLineVisible: false, lastValueVisible: false, crosshairMarkerVisible: false });
-  for (const k of ["bbUp", "bbLo"]) lineSeries[k] = main.addLineSeries({ color: "#7e57c2", lineWidth: 1, lineStyle: 2, priceLineVisible: false, lastValueVisible: false, crosshairMarkerVisible: false });
+  for (const p of MA_PERIODS) lineSeries[`ma${p}`] = main.addLineSeries({ ...thin, color: MA_COLORS[p] });
+  for (const k of ["bbUp", "bbLo"]) lineSeries[k] = main.addLineSeries({ ...thin, color: "#7e57c2", lineStyle: 2 });
+  lineSeries.tenkan = main.addLineSeries({ ...thin, color: "#ff6b6b" });
+  lineSeries.kijun = main.addLineSeries({ ...thin, color: "#4dabf7" });
+  overlays = createOverlays(main, candleSeries, () => overlays.refresh());
 
   // 上下のチャートの横方向（表示範囲）をそろえる
   const link = (from, to) =>
@@ -96,6 +67,14 @@ function buildCharts() {
   link(main, sub);
   link(sub, main);
   main.subscribeClick((p) => {
+    if (drawing) {
+      const v = p.point ? candleSeries.coordinateToPrice(p.point.y) : null;
+      if (v !== null) {
+        addLine(v);
+        setDrawing(false);
+      }
+      return;
+    }
     if (!p.time || !S.candles.length) return;
     const i = S.candles.findIndex((c) => c.time + JST === p.time);
     if (i >= 0) {
@@ -110,15 +89,19 @@ const pt = (arr, c, i) => (Number.isFinite(arr[i]) ? { time: c[i].time + JST, va
 function mainPoints(i) {
   const c = S.candles;
   const { d } = S;
+  const on = S.overlays;
   const t = c[i].time + JST;
   const up = c[i].close >= c[i].open;
+  const bar = on.ha ? { open: d.haOpen[i], high: d.haHigh[i], low: d.haLow[i], close: d.haClose[i] } : c[i];
   const out = {
-    candle: { time: t, open: c[i].open, high: c[i].high, low: c[i].low, close: c[i].close },
+    candle: { time: t, open: bar.open, high: bar.high, low: bar.low, close: bar.close },
     vol: { time: t, value: c[i].volume, color: up ? "rgba(38,166,154,0.45)" : "rgba(239,83,80,0.45)" },
   };
-  for (const p of MA_PERIODS) out[`ma${p}`] = S.overlays[`ma${p}`] ? pt(d[`ma${p}`], c, i) : { time: t };
-  out.bbUp = S.overlays.bb ? pt(d.bbUp, c, i) : { time: t };
-  out.bbLo = S.overlays.bb ? pt(d.bbLo, c, i) : { time: t };
+  for (const p of MA_PERIODS) out[`ma${p}`] = on[`ma${p}`] ? pt(d[`ma${p}`], c, i) : { time: t };
+  out.bbUp = on.bb ? pt(d.bbUp, c, i) : { time: t };
+  out.bbLo = on.bb ? pt(d.bbLo, c, i) : { time: t };
+  out.tenkan = on.ichi ? pt(d.tenkan, c, i) : { time: t };
+  out.kijun = on.ichi ? pt(d.kijun, c, i) : { time: t };
   return out;
 }
 
@@ -146,49 +129,6 @@ function applyMain(from = 0) {
   candleSeries.setMarkers(marks);
 }
 
-// ---------------------------------------------------------------- サポート／抵抗ライン
-// どの時間足を見ていても、日足（1500本）から計算した線を引く（chartapp の毎朝の自動更新と同じ計算。srlines.js）
-const srCache = new Map(); // 銘柄 -> {at, lv}
-const srInflight = new Map(); // 銘柄 -> 取得中の Promise
-const srFailedAt = new Map(); // 銘柄 -> 取得に失敗した時刻（5分は取り直さない）
-const SR_TTL_MS = 6 * 3600 * 1000;
-const SR_RETRY_MS = 5 * 60 * 1000;
-
-function drawLines() {
-  for (const l of S.srLines) candleSeries.removePriceLine(l);
-  S.srLines = [];
-  if (!S.overlays.sr || !S.sr) return;
-  for (const s of lineSpecs(S.sr)) {
-    S.srLines.push(candleSeries.createPriceLine({ price: s.price, color: s.color, lineWidth: s.lineWidth, lineStyle: 0, axisLabelVisible: true, title: "" }));
-  }
-}
-
-/** 見ている銘柄の線を用意して引く。計算済みなら通信しない。引けなくてもチャートは見られる */
-async function loadLines() {
-  const pair = S.pair;
-  if (!S.overlays.sr) return;
-  const hit = srCache.get(pair);
-  if (hit && Date.now() - hit.at < SR_TTL_MS) {
-    S.sr = hit.lv;
-    drawLines();
-    return;
-  }
-  if (Date.now() - (srFailedAt.get(pair) || 0) < SR_RETRY_MS) return;
-  try {
-    if (!srInflight.has(pair)) {
-      srInflight.set(pair, fetchHistory(pair, "1d", HISTORY_DAYS).then((daily) => srLevels(daily)).finally(() => srInflight.delete(pair)));
-    }
-    const lv = await srInflight.get(pair);
-    srCache.set(pair, { at: Date.now(), lv });
-    srFailedAt.delete(pair);
-    if (pair !== S.pair) return; // 取得中に銘柄を切り替えた
-    S.sr = lv;
-    drawLines();
-  } catch {
-    srFailedAt.set(pair, Date.now());
-  }
-}
-
 // 価格の目盛りを指でドラッグすると、自動調整が切れて範囲が固定される。表示するものを切り替えるときは自動に戻す
 // （戻さないと、BTCの価格帯のままになって、SOLのローソクが画面の外に出る）
 const autoPrice = (chart) => chart.priceScale("right").applyOptions({ autoScale: true });
@@ -200,7 +140,7 @@ function buildSub() {
   const o = { priceLineVisible: false, lastValueVisible: false, crosshairMarkerVisible: false, lineWidth: 1 };
   if (S.sub === "rsi") {
     subSeries = { rsi: sub.addLineSeries({ ...o, color: "#b39ddb", lastValueVisible: true }) };
-    for (const [price, color] of [[S.params.rsiHi, "#ef5350"], [S.params.rsiLo, "#26a69a"]]) subSeries.rsi.createPriceLine({ price, color, lineStyle: 2, lineWidth: 1, axisLabelVisible: true, title: "" });
+    for (const [p, color] of [[S.params.rsiHi, "#ef5350"], [S.params.rsiLo, "#26a69a"]]) subSeries.rsi.createPriceLine({ price: p, color, lineStyle: 2, lineWidth: 1, axisLabelVisible: true, title: "" });
   } else if (S.sub === "macd") {
     subSeries = {
       hist: sub.addHistogramSeries({ priceLineVisible: false, lastValueVisible: false }),
@@ -209,7 +149,7 @@ function buildSub() {
     };
   } else {
     subSeries = { score: sub.addHistogramSeries({ priceLineVisible: false, lastValueVisible: true }) };
-    for (const [price, color] of [[S.params.buyTh, "#26a69a"], [S.params.sellTh, "#ef5350"]]) subSeries.score.createPriceLine({ price, color, lineStyle: 2, lineWidth: 1, axisLabelVisible: true, title: "" });
+    for (const [p, color] of [[S.params.buyTh, "#26a69a"], [S.params.sellTh, "#ef5350"]]) subSeries.score.createPriceLine({ price: p, color, lineStyle: 2, lineWidth: 1, axisLabelVisible: true, title: "" });
   }
 }
 
@@ -244,9 +184,14 @@ function applySub(from = 0) {
 }
 
 function showRecent() {
+  if (S.view !== "chart") {
+    pendingRecent = true;
+    return;
+  }
+  pendingRecent = false;
   const apply = () => {
     const n = S.candles.length;
-    if (n) main.timeScale().setVisibleLogicalRange({ from: Math.max(0, n - SHOW_BARS), to: n + 4 });
+    if (n) main.timeScale().setVisibleLogicalRange({ from: Math.max(0, n - SHOW_BARS), to: n + (S.overlays.ichi ? 28 : 4) }); // 一目は雲が先に出る分を空ける
   };
   apply();
   // データを入れた直後のチャート側の自動調整が後から来て範囲を上書きすることがあるので、描画が落ち着いてからもう一度
@@ -262,44 +207,72 @@ function recompute() {
   S.nClosed = S.candles.length - (forming ? 1 : 0);
 }
 
-const jstText = (sec) =>
-  new Intl.DateTimeFormat("ja-JP", { timeZone: "Asia/Tokyo", month: "numeric", day: "numeric", hour: "2-digit", minute: "2-digit", hour12: false }).format(new Date(sec * 1000));
-
 /** 切り替え中に前の銘柄のチャートが残らないよう、いったん空にする */
 function clearCharts() {
   S.candles = [];
+  S.d = null;
+  S.ev = null;
   S.sel = null;
   candleSeries.setData([]);
   candleSeries.setMarkers([]);
-  S.sr = null;
-  drawLines();
   volSeries.setData([]);
   for (const s of Object.values(lineSeries)) s.setData([]);
   for (const s of Object.values(subSeries)) s.setData([]);
+  overlays.refresh(); // 足が無いので、重ねている線も消える
   autoPrice(main);
   autoPrice(sub);
-  $("price").textContent = "-";
-  $("chg").textContent = "";
+  setDrawing(false);
+  renderHeader();
   $("pill").textContent = "…";
   $("pill").style.background = "";
   $("scoreText").textContent = "";
   $("lastSig").textContent = "";
+  $("haText").textContent = "";
   $("rules").replaceChildren();
+  renderPanels();
 }
 
+/** 現在値の帯（大きな現在値・変化・高値と安値・入力した保有の損益） */
 function renderHeader() {
-  const c = S.candles;
-  if (!c.length) return;
-  $("price").textContent = `¥${fmtPrice(c[c.length - 1].close)}`;
-  const t = S.tickers.find((x) => x.pair === S.pair);
+  const h = S.candles.length ? headerData(S.candles, S.tf, TF_SEC[S.tf], S.basis) : null;
   const chg = $("chg");
-  if (t) {
-    chg.textContent = `24h ${t.change >= 0 ? "+" : ""}${t.change.toFixed(2)}%`;
-    chg.className = t.change >= 0 ? "up" : "down";
-  } else {
+  const stats = $("stats");
+  if (!h) {
+    $("price").textContent = S.candles.length ? price(S.candles[0].close) : "-";
     chg.textContent = "";
-    chg.className = "";
+    stats.replaceChildren();
+    return;
   }
+  $("price").textContent = price(h.last);
+  const arrow = h.diff > 0 ? "▲" : h.diff < 0 ? "▼" : "－";
+  chg.replaceChildren(el("span", { text: `${arrow}${fmtPrice(Math.abs(h.diff))} ${signed(h.pct)}%` }), el("span", { text: h.basisName })); // 狭いときは、この間で折り返す
+  chg.className = tone(h.diff);
+  const items = [el("span", { text: `${h.rangeName} 高値 ${price(h.hi)}` }), el("span", { text: `安値 ${price(h.lo)}` })];
+  const own = S.holdings[S.pair];
+  if (own) {
+    const pnl = (h.last - own.avg) * own.qty;
+    items.push(el("span", { text: `保有 ${fmtQty(own.qty)} ${coinName(S.pair)} ≒ ${fmtYen(own.qty * h.last)}` }));
+    items.push(el("span", { className: tone(pnl), text: `損益 ${signed((h.last / own.avg - 1) * 100, 1)}%（${fmtYenSigned(pnl)}）` }));
+  }
+  stats.replaceChildren(...items);
+}
+
+function renderFearGreed() {
+  const f = fearGreed;
+  for (const box of document.querySelectorAll(".fg")) {
+    box.hidden = !f;
+    if (!f) continue;
+    const color = f.value <= 24 ? "#ef5350" : f.value <= 44 ? "#ff9800" : f.value <= 55 ? "#8b93a7" : f.value <= 75 ? "#8bc34a" : "#26a69a";
+    box.replaceChildren(document.createTextNode("恐怖・強欲指数 "), el("b", { text: `${f.value}（${f.label}）`, style: { color } }),
+      el("span", { className: "meter", "aria-hidden": "true" }, el("i", { style: { left: `${f.value}%`, background: color } })));
+  }
+}
+
+async function loadFearGreed() {
+  const f = await fetchFearGreed();
+  if (f) fearGreed = f; // 取り直しに失敗しても、前の値は出し続ける（2日より古くなったら消す）
+  if (fearGreed && fearGreed.ts && Date.now() / 1000 - fearGreed.ts > 2 * 86400) fearGreed = null;
+  renderFearGreed();
 }
 
 function renderJudge() {
@@ -312,6 +285,7 @@ function renderJudge() {
     pill.style.background = "";
     $("scoreText").textContent = "";
     $("lastSig").textContent = "";
+    $("haText").textContent = "";
     return;
   }
   const score = S.ev.score[i];
@@ -322,6 +296,8 @@ function renderJudge() {
   $("scoreText").textContent = `スコア ${score > 0 ? "+" : ""}${score}（−${max}〜+${max}）`;
   const ls = lastSignal(S.ev, S.nClosed);
   $("lastSig").textContent = ls ? `直近のシグナル: ${ls.dir > 0 ? "買い" : "売り"} ${jstText(S.candles[ls.index].time)}（${S.nClosed - 1 - ls.index}本前）` : "直近のシグナル: なし";
+  // 平均足の状態（判定には使わない）。足を選んでいないときは、形成中の足まで含めた「いま」の状態
+  $("haText").textContent = haText(haState(S.d, S.sel ?? S.candles.length - 1)) || "";
   $("detailTitle").textContent = `判定の内訳（${jstText(S.candles[i].time)} の足${S.sel === null ? "・最新の確定足" : ""}）`;
   $("latestBtn").hidden = S.sel === null;
 
@@ -330,7 +306,7 @@ function renderJudge() {
   for (const r of rows) {
     list.append(
       el("li", {},
-        el("span", { className: `v ${r.vote > 0 ? "up" : r.vote < 0 ? "down" : "zero"}`, text: r.vote > 0 ? "+1" : r.vote < 0 ? "−1" : "0" }),
+        el("span", { className: `v ${tone(r.vote)}`, text: r.vote > 0 ? "+1" : r.vote < 0 ? "−1" : "0" }),
         el("span", { className: "name", text: r.label }),
         el("span", { className: "why", text: r.text }),
       ),
@@ -338,14 +314,32 @@ function renderJudge() {
   }
 }
 
+function renderPanels() {
+  renderHistory();
+  renderHolding();
+  renderLines();
+  renderCalc();
+}
+
 function render(from = 0) {
-  recompute();
   if (!S.candles.length) return;
+  recompute();
   if (S.sel !== null && S.sel >= S.candles.length) S.sel = null;
   applyMain(from);
   applySub(from);
+  overlays.refresh();
   renderHeader();
   renderJudge();
+  renderPanels();
+}
+
+/** 足はそのままで、重ねる線・帯・パネルだけを描き直す（保有や線を変えたとき） */
+function redrawExtras() {
+  overlays.refresh();
+  renderHeader();
+  renderHolding();
+  renderLines();
+  if (S.view === "watch") renderWatch();
 }
 
 // ---------------------------------------------------------------- 通信
@@ -357,6 +351,7 @@ function setStatus(msg, isErr = false) {
 async function load() {
   const token = ++S.token;
   setStatus("読み込み中…");
+  refreshStrip();
   try {
     const candles = await fetchHistory(S.pair, S.tf, HISTORY_N);
     if (token !== S.token) return;
@@ -366,7 +361,8 @@ async function load() {
     render(0);
     showRecent();
     setStatus(`更新 ${new Date().toLocaleTimeString("ja-JP")}（${candles.length}本）`);
-    loadLines(); // 待たない（日足の取得に数秒かかるので、チャートは先に見せる）
+    overlays.loadDaily(); // 待たない（日足の取得に数秒かかるので、チャートは先に見せる）
+    overlays.pollWalls();
   } catch (e) {
     if (token !== S.token) return;
     setStatus(`読み込めませんでした: ${e.message}`, true);
@@ -375,7 +371,8 @@ async function load() {
 
 let polling = false;
 async function poll() {
-  if (polling || document.hidden || !S.candles.length) return;
+  if (polling || document.hidden) return;
+  if (!S.candles.length) return;
   polling = true;
   const token = S.token;
   try {
@@ -390,8 +387,7 @@ async function poll() {
     S.candles = next;
     render(from);
     setStatus(`更新 ${new Date().toLocaleTimeString("ja-JP")}（${S.candles.length}本）`);
-    const hit = srCache.get(S.pair);
-    if (!hit || Date.now() - hit.at >= SR_TTL_MS) loadLines(); // 開きっぱなしでも、6時間ごとに線を計算し直す
+    overlays.loadDaily(); // 開きっぱなしでも、30分ごとに日足の線を計算し直す
   } catch (e) {
     if (token === S.token) setStatus(`更新できませんでした（次回再試行）: ${e.message}`, true);
   } finally {
@@ -400,12 +396,10 @@ async function poll() {
 }
 
 // ---------------------------------------------------------------- 画面の部品
-const pairName = (p) => p.replace("_", "/").toUpperCase();
-
 function refreshPairLabels() {
   const sel = $("pair");
   const have = new Map([...sel.options].map((o) => [o.value, o]));
-  const list = S.tickers.length ? S.tickers.map((t) => t.pair) : FIRST_PAIRS;
+  const list = S.tickers.length ? S.tickers.map((t) => t.pair) : [...new Set([S.pair, ...FIRST_PAIRS])];
   if (list.length !== have.size || list.some((p) => !have.has(p))) {
     const order = [...FIRST_PAIRS.filter((p) => list.includes(p)), ...list.filter((p) => !FIRST_PAIRS.includes(p)).sort()];
     sel.replaceChildren(...order.map((p) => el("option", { value: p, text: pairName(p) })));
@@ -416,6 +410,14 @@ function refreshPairLabels() {
     o.textContent = t ? `${pairName(o.value)}  ${t.change >= 0 ? "+" : ""}${t.change.toFixed(1)}%` : pairName(o.value);
   }
   sel.value = S.pair;
+}
+
+function switchPair(pair) {
+  S.pair = pair;
+  $("pair").value = pair;
+  saveStore();
+  clearCharts();
+  load();
 }
 
 function buildTfs() {
@@ -431,27 +433,65 @@ function switchTf(tf) {
   load();
 }
 
+/** ウォッチリストや時間足の並びから、その銘柄・足のチャートを開く */
+function openChart(pair, tf) {
+  const changed = pair !== S.pair || tf !== S.tf;
+  S.pair = pair;
+  S.tf = tf;
+  $("pair").value = pair;
+  saveStore();
+  buildTfs();
+  showView("chart");
+  if (changed) {
+    clearCharts();
+    load();
+  }
+  window.scrollTo({ top: 0 });
+}
+
+function showView(view) {
+  S.view = view;
+  saveStore();
+  for (const [k] of VIEWS) $(`view-${k}`).hidden = k !== view;
+  for (const b of $("views").children) b.setAttribute("aria-pressed", String(b.dataset.view === view));
+  if (view !== "chart") setDrawing(false);
+  if (view === "chart") {
+    if (pendingRecent) showRecent();
+    refreshStrip();
+    overlays?.pollWalls();
+  } else if (view === "watch") {
+    renderWatch();
+    refreshWatch();
+  } else renderCalc();
+}
+
+function setDrawing(on) {
+  drawing = on;
+  $("drawBtn").setAttribute("aria-pressed", String(on));
+  $("drawHint").hidden = !on;
+}
+
+function chipButton([k, label, color]) {
+  return el("button", {
+    type: "button", text: label, "data-c": "1", "data-key": k, style: { "--c": color }, "aria-pressed": String(!!S.overlays[k]),
+    onclick: (e) => {
+      S.overlays[k] = !S.overlays[k];
+      e.currentTarget.setAttribute("aria-pressed", String(S.overlays[k]));
+      saveStore();
+      if (!S.candles.length) return;
+      applyMain(0);
+      overlays.refresh();
+      overlays.loadDaily();
+      if (k === "walls") overlays.pollWalls();
+      if (k === "ichi") showRecent();
+    },
+  });
+}
+
 function buildChips() {
-  const chips = $("chips");
-  const items = [...MA_PERIODS.map((p) => [`ma${p}`, `MA${p}`, MA_COLORS[p]]), ["bb", "BB", "#7e57c2"], ["sr", "S/R", "#f23645"]];
-  chips.replaceChildren(
-    ...items.map(([k, label, color]) =>
-      el("button", {
-        type: "button", text: label, "data-c": "1", style: { "--c": color }, "aria-pressed": String(!!S.overlays[k]),
-        onclick: (e) => {
-          S.overlays[k] = !S.overlays[k];
-          e.currentTarget.setAttribute("aria-pressed", String(S.overlays[k]));
-          saveStore();
-          if (k === "sr") {
-            if (S.overlays.sr) loadLines();
-            else drawLines();
-            return;
-          }
-          if (S.candles.length) applyMain(0);
-        },
-      }),
-    ),
-  );
+  $("chips").replaceChildren(...CHIPS.map(chipButton));
+  const draw = el("button", { type: "button", id: "drawBtn", text: "✏ 線を引く", "aria-pressed": "false", onclick: () => setDrawing(!drawing) });
+  $("lineChips").replaceChildren(draw, ...LINE_CHIPS.map(chipButton));
   $("subtabs").replaceChildren(
     ...SUBS.map(([k, label]) =>
       el("button", {
@@ -470,6 +510,10 @@ function buildChips() {
       }),
     ),
   );
+}
+
+function buildViews() {
+  $("views").replaceChildren(...VIEWS.map(([k, label]) => el("button", { type: "button", text: label, "data-view": k, "aria-pressed": String(k === S.view), onclick: () => showView(k) })));
 }
 
 // ---------------------------------------------------------------- 設定ダイアログ
@@ -495,6 +539,8 @@ function applySettings(next) {
     const r = main.timeScale().getVisibleLogicalRange();
     if (r) sub.timeScale().setVisibleLogicalRange(r);
   }
+  renderStrip();
+  if (S.view === "watch") renderWatch();
 }
 
 function readSettings() {
@@ -512,16 +558,28 @@ function start() {
     return;
   }
   refreshPairLabels();
+  buildViews();
   buildTfs();
   buildChips();
   buildCharts();
   buildSub();
+  initWatch({ openChart });
+  initPanels({
+    changed: redrawExtras,
+    selectBar: (i) => {
+      S.sel = i;
+      renderJudge();
+      main.timeScale().setVisibleLogicalRange({ from: i - 60, to: i + 60 });
+      $("main").scrollIntoView({ block: "center" });
+    },
+  });
+  renderPanels();
 
-  $("pair").addEventListener("change", (e) => {
-    S.pair = e.target.value;
+  $("pair").addEventListener("change", (e) => switchPair(e.target.value));
+  $("chg").addEventListener("click", () => {
+    S.basis = S.basis === "bar" ? "day" : "bar";
     saveStore();
-    clearCharts();
-    load();
+    renderHeader();
   });
   $("settingsBtn").addEventListener("click", openSettings);
   $("cancelBtn").addEventListener("click", () => $("dlg").close());
@@ -536,14 +594,29 @@ function start() {
     renderJudge();
   });
   document.addEventListener("visibilitychange", () => {
-    if (!document.hidden) poll();
+    if (document.hidden) return;
+    poll();
+    refreshWatch();
+    refreshStrip();
+    loadFearGreed();
   });
   setInterval(poll, POLL_MS);
+  setInterval(refreshWatch, WATCH_MS);
+  setInterval(refreshStrip, STRIP_MS);
+  setInterval(() => {
+    if (S.view === "chart" && !document.hidden) overlays.pollWalls();
+  }, WALLS_MS);
+  setInterval(loadFearGreed, FG_MS);
+  loadFearGreed();
+
+  pendingRecent = S.view !== "chart";
+  showView(S.view);
 
   fetchTickers()
     .then((t) => {
       S.tickers = t;
       refreshPairLabels();
+      if (S.view === "watch") renderWatch();
     })
     .catch(() => {})
     .finally(load);
@@ -554,4 +627,5 @@ function start() {
 }
 
 start();
-window.__chartweb = { S, poll, loadLines, drawLines, srCache, get main() { return main; }, get sub() { return sub; } }; // 動作確認(tests/)用
+// 動作確認(tests/)用
+window.__chartweb = { S, poll, openChart, showView, get overlays() { return overlays; }, get main() { return main; }, get sub() { return sub; }, get candleSeries() { return candleSeries; } };
