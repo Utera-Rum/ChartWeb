@@ -189,8 +189,13 @@ async function loadLines() {
   }
 }
 
+// 価格の目盛りを指でドラッグすると、自動調整が切れて範囲が固定される。表示するものを切り替えるときは自動に戻す
+// （戻さないと、BTCの価格帯のままになって、SOLのローソクが画面の外に出る）
+const autoPrice = (chart) => chart.priceScale("right").applyOptions({ autoScale: true });
+
 // 下のチャート（RSI / MACD / スコア）。切り替えるたびに作り直す
 function buildSub() {
+  autoPrice(sub);
   if (subSeries) for (const s of Object.values(subSeries)) sub.removeSeries(s);
   const o = { priceLineVisible: false, lastValueVisible: false, crosshairMarkerVisible: false, lineWidth: 1 };
   if (S.sub === "rsi") {
@@ -271,6 +276,8 @@ function clearCharts() {
   volSeries.setData([]);
   for (const s of Object.values(lineSeries)) s.setData([]);
   for (const s of Object.values(subSeries)) s.setData([]);
+  autoPrice(main);
+  autoPrice(sub);
   $("price").textContent = "-";
   $("chg").textContent = "";
   $("pill").textContent = "…";

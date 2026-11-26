@@ -19,6 +19,7 @@ PC用の chartapp（`Z:\UlteraProjects\chartapp`）の判定ロジックを Java
 - `indicators.js` / `signals.js` は chartapp の `indicators.py` / `signals.py` と同じ結果にする。**どちらかを変えたら、もう片方と `make_fixture.py` → `parity.html` で一致を確かめる**
 - `srlines.js` も同じ: chartapp の `sr_lines.py`（定数・点数・選び方）を変えたら、JS側を直して `make_sr_fixture.py` → `parity.html`。Pythonの `round` はちょうど半分を偶数へ丸めるので、`nice()` / `roundFixed()` でそろえている（`toFixed` は大きい方へ丸める）。Lightweight Charts の価格線は、近い線だけが目盛りの範囲に入る（遠い線は目盛りを広げない）
 - Lightweight Charts の `series.update()` は「最新の足」以降にしか使えない（古い足を渡すと "Cannot update oldest data"）。取り直しは `changedFrom()` で、最新の足の変化・追加だけなら update、それ以外は setData
+- 価格の目盛りをドラッグすると自動調整（`autoScale`）が切れる。銘柄・時間足を切り替えるとき（`clearCharts`）と下のチャートを作り直すとき（`buildSub`）は `autoPrice()` で自動に戻す（戻さないと前の銘柄の価格帯のままになる）。定期更新では戻さない（手で合わせた表示を保つ）
 - チャートの時間軸はUTC表示。日本時間に見せるため時刻に +9時間している（`app.js` の JST）。データ側の時刻はUTC秒のまま
 - bitbank のローソク足APIの日付キーは1時間足以下=YYYYMMDD、4時間足以上=YYYY。古い日付・上場前の年は空かエラーになるので「データなし」扱い
 - APIキーを使う機能（保有資産・取引履歴）は入れない方針。公開サイトにキーを置かない
