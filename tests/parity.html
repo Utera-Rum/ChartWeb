@@ -323,6 +323,32 @@ eq("merge 同じ時刻は新しい方・時刻順", merge([bar(1), bar(3, 1)], [
   const r2 = restore({ overlays: { bt: "x" }, scanTf: "1m", scanFilter: "?", scanSort: 1, cmpPeriod: "5y", watchMode: "evil" });
   check("保存: 新しい項目の初期値・引き継ぎ・壊れた値", JSON.stringify([[r0.overlays.bt, r0.overlays.pt, r0.scanTf, r0.scanFilter, r0.scanSort, r0.cmpPeriod], [r1.overlays.bt, r1.overlays.pt, r1.scanTf, r1.scanFilter, r1.scanSort, r1.cmpPeriod, r1.watchMode], [r2.overlays.bt, r2.scanTf, r2.scanFilter, r2.scanSort, r2.cmpPeriod, r2.watchMode]])
     === JSON.stringify([[true, false, "1d", "all", "score_desc", "1m"], [false, true, "4h", "bottom", "name", "1y", "compare"], [true, "1d", "all", "score_desc", "1m", "list"]]));
+  // 形成中の底固めの帯・銘柄の一覧の印（bottomwatch.js）
+  const BW = await import("../web/bottomwatch.js");
+  const jobs = BW.jobsOf(["btc_jpy", "eth_jpy", "usdc_jpy", "xrp_jpy", "dai_jpy"], ["xrp_jpy", "doge_jpy"]);
+  check("底固めの帯: 調べる銘柄と足（ウォッチは1時間足も・先に）", JSON.stringify(jobs) === JSON.stringify([["xrp_jpy", "1h"], ["xrp_jpy", "4h"], ["xrp_jpy", "1d"], ["btc_jpy", "4h"], ["btc_jpy", "1d"], ["eth_jpy", "4h"], ["eth_jpy", "1d"]]), JSON.stringify(jobs));
+  const fnd = { "btc_jpy|4h": [{ kind: "double_bottom", score: 59 }], "eth_jpy|1d": [{ kind: "inverse_hs", score: 80 }], "btc_jpy|1h": [{ kind: "falling_wedge", score: 40 }], "ada_jpy|4h": [{ kind: "double_bottom", score: 59 }] };
+  const lst = BW.listOf(fnd, ["btc_jpy"]).map((x) => `${x.pair}|${x.tf}|${x.score}`);
+  check("底固めの帯: 並び（ウォッチ → スコア → 名前 → 足）", JSON.stringify(lst) === JSON.stringify(["btc_jpy|4h|59", "btc_jpy|1h|40", "eth_jpy|1d|80", "ada_jpy|4h|59"]), JSON.stringify(lst));
+  check("底固めの帯: 銘柄の一覧の印", BW.markOf(fnd, "btc_jpy") === "▲底 1時間・4時間" && BW.markOf(fnd, "eth_jpy") === "▲底 日足" && BW.markOf(fnd, "xrp_jpy") === "");
+  {
+    // formingOf はチャートの「底固め」の形成中と同じ（chartapp bottom_alert.forming と同じ。確定していない最後の足は除く）
+    const bfx = await (await fetch("bottoms_fixture.json")).json();
+    const B = await import("../web/bottoms.js");
+    let ok = true, n = 0;
+    for (const c of bfx.cases) {
+      const cs = c.candles;
+      const lastT = cs[cs.length - 1].time;
+      const tfSec = { "1h": 3600, "4h": 14400, "1d": 86400, "1w": 604800, "1M": 2678400 }[c.tf] || 14400;
+      const got = BW.formingOf(cs, c.tf, lastT + tfSec + 1).map((g) => `${g.kind}:${g.score}`).sort().join(",");
+      const last = cs.length - 1;
+      const want = B.active(B.detectAll(cs, c.tf), last).filter((g) => B.knownAt(g, last) === B.FORMING).map((g) => `${g.kind}:${B.scoreAt(g, last)}`).sort().join(",");
+      const open = BW.formingOf([...cs, { ...cs[last], time: lastT + tfSec }], c.tf, lastT + tfSec + 1).map((g) => `${g.kind}:${g.score}`).sort().join(",");
+      if (got !== want || open !== want) { ok = false; fails.push(`底固めの帯 ${c.name}: ${got} / ${open} / ${want}`); }
+      n += got ? got.split(",").length : 0;
+    }
+    check(`底固めの帯: 形成中の見つけ方（${bfx.cases.length}ケース・${n}個）`, ok);
+  }
   // Python の f"{x:.1f}" と同じ丸め（ちょうど半分は偶数へ）
   check("小数の文字（Python と同じ丸め）", JSON.stringify([BT.fmt(1.25, 1), BT.fmt(1.35, 1), BT.fmt(0.125, 2), BT.fmt(2.5, 0), BT.fmt(3.5, 0), BT.fmt(-1.25, 1), BT.fmt(0.15, 1), BT.fmt(12.345, 2)])
     === JSON.stringify(["1.2", "1.4", "0.12", "2", "4", "-1.2", "0.1", "12.35"]));

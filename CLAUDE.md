@@ -4,7 +4,7 @@ bitbank のチャートと売買判定を見る静的サイト（ビルドなし
 PC用の chartapp（`Z:\UlteraProjects\chartapp`）の判定ロジックを JavaScript に移したもの。
 
 ## 構成
-- `web/` … 公開する静的ファイルだけ。`app.js`(画面の組み立て・チャート・定期更新) / `overlays.js`(重ねる線・雲・出来高帯) / `watch.js`(ウォッチリスト・時間足の並び) / `panels.js`(履歴・建値・水平線・数量の計算) / `state.js`(状態と保存) / `dom.js` / `cache.js`(足の取り置き) / `indicators.js` / `signals.js` / `srlines.js` / `levels.js` / `tools.js` / `datafeed.js` / `sw.js` / `bottoms.js`・`bottomlayer.js`(底固めのパターン) / `patterns.js`・`patternlayer.js`(チャートの形) / `scan.js`(全銘柄のスキャン) / `compare.js`(値動きを比べる) / `events.js`(重要な予定)
+- `web/` … 公開する静的ファイルだけ。`app.js`(画面の組み立て・チャート・定期更新) / `overlays.js`(重ねる線・雲・出来高帯) / `watch.js`(ウォッチリスト・時間足の並び) / `panels.js`(履歴・建値・水平線・数量の計算) / `state.js`(状態と保存) / `dom.js` / `cache.js`(足の取り置き) / `indicators.js` / `signals.js` / `srlines.js` / `levels.js` / `tools.js` / `datafeed.js` / `sw.js` / `bottoms.js`・`bottomlayer.js`(底固めのパターン) / `patterns.js`・`patternlayer.js`(チャートの形) / `scan.js`(全銘柄のスキャン) / `compare.js`(値動きを比べる) / `events.js`(重要な予定) / `bottomwatch.js`(形成中の底固めの帯・銘柄の一覧の印)
 - 画面は「チャート」「ウォッチ」「スキャン」「数量の計算」の4つ（`showView`）。チャートが隠れている間に読み込んだときは、表示したときに `showRecent`（`pendingRecent`）
 - 保存は `localStorage` の `chartweb.v1` だけ（`state.js` の `restore` が、壊れた値を読み捨てる。項目を足したら `SAVED_KEYS` と `restore` に足し、parity.html の確認も直す）。**入力した保有・線は端末の中だけ**。外へ送る処理を足さない
 - ウォッチと時間足の並びは `cache.js` の `getCandles`（300本。取り置きがあれば直近だけ取り直す。同時に3件まで）。表示している画面の分だけ取る。スコアは確定した足（チャート画面と同じ）
@@ -14,6 +14,7 @@ PC用の chartapp（`Z:\UlteraProjects\chartapp`）の判定ロジックを Java
 - **底固めのパターン**（`bottoms.js` = chartapp の `bottoms/` 全部。`bottomlayer.js` が描く。チャートの「底固め」= overlays.bt）と**チャートの形**（`patterns.js` = chartapp の `patterns.py`。`patternlayer.js`。「形」= overlays.pt）: 確定した足だけで、足が増えたとき・銘柄や時間足を変えたときだけ計算し直す（`refresh` のキー）。canvas に自前で描く（series primitive）。ラベルのタップ（`hitTest`）で下の欄を開く。ラベルが重なるときは `freeY` でずらす。設定は初期値だけ（PC版で変えた許容値・スコアは届かない）
 - **chartapp の `bottoms/` と `patterns.py` を変えたら、こちらも直して `make_bottoms_fixture.py` / `make_patterns_fixture.py` → `parity.html`**。最小二乗は式どおりの順で計算している（chartapp の `falling_wedge._fit` も同じ式にした。np.polyfit の誤差で水平な線が「下向き」になり、結果がずれたため）。丸底の2次の当てはめは解き方が違うので、曲線だけ 1e-6 でゆるく比べる。説明の文の小数は `bottoms.fmt`（Python と同じく、ちょうど半分は偶数へ）
 - `scan.js`（スキャン）と `compare.js`（比べる）は chartapp の `scanner.py` / `compare_symbols.py` と同じ並べ方・そろえ方（`make_extra_fixture.py`）。スキャンのスコアは確定した足（PC版は形成中の足を含む）。同時に3件まで取り、止めたら残りは取らない
+- `bottomwatch.js` は全銘柄の4時間足・日足（ウォッチは1時間足も）を `getCandles(…, HISTORY_N=600)` で取り、`formingOf`（= chartapp の `bottom_alert.forming`。チャートの「底固め」の形成中と同じ）で帯と `#pair` の option の文字に印を足す（`refreshPairLabels` が `markOf` を呼ぶ）。1時間足を全銘柄にしないのは、1本の銘柄で約26回の取得になるため
 - `events.js` の日程（FOMC_DAYS・CPI_DAYS）は chartapp の `events.py` を書き写したもの。**あちらに日程を足したら、こちらも同じにして `make_extra_fixture.py`**
 - 海外との価格差は入れていない（GMOコインの外国為替の公開APIに CORS の許可が無く、ブラウザから読めない）
 - `tests/parity.html` … ブラウザで開く。`PARITY OK` がタイトルに出れば合格。JS版の計算が chartapp(Python)版と一致するか＋datafeed の部品

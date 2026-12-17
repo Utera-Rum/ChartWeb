@@ -11,6 +11,7 @@ import { breakdown, knownAt, scoreAt, NAMES, SCORE, CONFIRMED } from "./bottoms.
 import { createPatternLayer, patternFacts, shortName, STATE_TEXT, PATTERN_COLOR } from "./patternlayer.js";
 import { initWatch, renderWatch, refreshWatch, renderStrip, refreshStrip } from "./watch.js";
 import { initScan, renderScan } from "./scan.js";
+import { initBottomWatch, sweep as sweepBottoms, foundNow as bottomsFound, markOf } from "./bottomwatch.js";
 import { upcoming, jstWhen, untilText, SOON_SEC, CHECKED } from "./events.js";
 import { initPanels, renderHistory, renderHolding, renderLines, renderCalc, addLine } from "./panels.js";
 
@@ -505,7 +506,8 @@ function refreshPairLabels() {
   }
   for (const o of sel.options) {
     const t = S.tickers.find((x) => x.pair === o.value);
-    o.textContent = t ? `${pairName(o.value)}  ${t.change >= 0 ? "+" : ""}${t.change.toFixed(1)}%` : pairName(o.value);
+    const mark = markOf(bottomsFound(), o.value); // 形成中の底固めがある銘柄に印（bottomwatch.js）
+    o.textContent = (t ? `${pairName(o.value)}  ${t.change >= 0 ? "+" : ""}${t.change.toFixed(1)}%` : pairName(o.value)) + (mark ? `  ${mark}` : "");
   }
   sel.value = S.pair;
 }
@@ -666,6 +668,7 @@ function start() {
   buildSub();
   initWatch({ openChart });
   initScan(openChart);
+  initBottomWatch(openChart, refreshPairLabels);
   initPanels({
     changed: redrawExtras,
     selectBar: (i) => {
@@ -719,6 +722,7 @@ function start() {
       S.tickers = t;
       refreshPairLabels();
       if (S.view === "watch") renderWatch();
+      sweepBottoms(); // 形成中の底固めを、裏で全銘柄について調べる（15分ごとに調べ直す）
     })
     .catch(() => {})
     .finally(load);
