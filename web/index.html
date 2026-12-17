@@ -51,8 +51,21 @@
     <h2><span id="detailTitle">判定の内訳</span> <button id="latestBtn" hidden>最新の足に戻す</button></h2>
     <ul id="rules"></ul>
     <p id="haText"></p>
+    <p id="eventText" class="muted"></p>
     <div class="fg" hidden></div>
   </section>
+
+  <details id="bottomBox" class="panel" hidden>
+    <summary id="bottomTitle">底固めのパターン</summary>
+    <div id="bottomBody"></div>
+    <p class="muted">PC版と同じ計算です（確定した足で調べます。設定は初期値）。参考の表示で、判定のスコアには使いません。★はスコア70以上。</p>
+  </details>
+
+  <details id="patternBox" class="panel" hidden>
+    <summary id="patternTitle">チャートの形</summary>
+    <div id="patternBody"></div>
+    <p class="muted">PC版・Discord の「相場の解説」と同じ計算です（確定した足の直近120本）。線の引き方は機械的で、人が引く線と少しずれることがあります。参考の表示で、判定には使いません。</p>
+  </details>
 
   <details id="historyBox" class="panel">
     <summary>シグナルの履歴</summary>
@@ -95,6 +108,7 @@
     <div class="seg" id="watchModes">
       <button type="button" data-mode="list">一覧</button>
       <button type="button" data-mode="matrix">時間足を並べる</button>
+      <button type="button" data-mode="compare">比べる</button>
     </div>
     <label id="watchTfBox">足 <select id="watchTf"></select></label>
   </div>
@@ -108,6 +122,21 @@
   </div>
   <p id="watchStatus" class="muted" role="status"></p>
   <p class="muted">スコアと判定は、確定した足で出します（⚙の設定を使います）。行をタップするとチャートを開きます。通知はありません（通知は PC版・Discord で）。</p>
+</main>
+
+<main id="view-scan" hidden>
+  <h2>全銘柄のスキャン</h2>
+  <div class="toolbar">
+    <label>足 <select id="scanTf"></select></label>
+    <button type="button" id="scanBtn" class="primary">スキャンを始める</button>
+  </div>
+  <div class="toolbar">
+    <select id="scanFilter" aria-label="絞り込み"></select>
+    <select id="scanSort" aria-label="並び順"></select>
+  </div>
+  <p id="scanStatus" class="muted" role="status"></p>
+  <div id="scanBody"></div>
+  <p class="muted">bitbank の円建ての全銘柄（ステーブルコインを除く）に、⚙の判定の設定を当てて並べます。スコアは確定した足で出します（PC版のスキャンは形成中の足を含むので、少し違うことがあります）。底固めのパターン（★はスコア70以上）も出します。押したときだけ調べます。参考の表示で、売買の勧めではありません。</p>
 </main>
 
 <main id="view-calc" hidden>

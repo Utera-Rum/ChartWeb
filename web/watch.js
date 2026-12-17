@@ -6,6 +6,7 @@ import { evaluate, verdict, activeRules } from "./signals.js";
 import { TIMEFRAMES, TF_SEC } from "./datafeed.js";
 import { direction } from "./tools.js";
 import { getCandles, peek } from "./cache.js";
+import { renderCompare, refreshCompare, MAX_SYMBOLS as CMP_MAX } from "./compare.js";
 import { S, saveStore, MAX_WATCH } from "./state.js";
 import { $, el, pairName, tone, signed, price, fmtYen, fmtYenSigned } from "./dom.js";
 
@@ -178,7 +179,10 @@ export function renderWatch() {
     box.replaceChildren(el("p", { className: "muted", text: "銘柄がありません。下の「追加」で登録してください。" }));
     return;
   }
-  if (S.watchMode === "matrix") {
+  if (S.watchMode === "compare") {
+    renderCompare(box, openChart);
+    if (S.watch.length > CMP_MAX) box.append(el("p", { className: "muted", text: `比べるのは、一覧の先頭から${CMP_MAX}銘柄までです。` }));
+  } else if (S.watchMode === "matrix") {
     box.replaceChildren(matrixTable());
     if (editing) box.append(el("p", { className: "muted", text: "銘柄を外すときは「一覧」に切り替えてください。" }));
     if (S.watch.length > MATRIX_MAX) box.append(el("p", { className: "muted", text: `この表は、一覧の先頭から${MATRIX_MAX}銘柄までです。` }));
@@ -192,6 +196,11 @@ const watchTargets = () => (S.watchMode === "matrix" ? S.watch.slice(0, MATRIX_M
 /** ウォッチリストの画面を見ているあいだだけ、足を取り直して描き直す */
 export async function refreshWatch() {
   if (S.view !== "watch" || document.hidden) return;
+  if (S.watchMode === "compare") {
+    await refreshCompare(() => S.view === "watch" && S.watchMode === "compare" && renderWatch());
+    $("watchStatus").textContent = `更新 ${new Date().toLocaleTimeString("ja-JP")}`;
+    return;
+  }
   if (busy) {
     again = true; // 取得中に表示を切り替えた → 終わったら、もう一度
     return;

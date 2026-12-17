@@ -6,13 +6,13 @@ import { paramsFrom } from "./signals.js";
 
 export const STORE_KEY = "chartweb.v1";
 export const SUBS = [["rsi", "RSI"], ["macd", "MACD"], ["score", "スコア"]];
-export const VIEWS = [["chart", "チャート"], ["watch", "ウォッチ"], ["calc", "数量の計算"]];
+export const VIEWS = [["chart", "チャート"], ["watch", "ウォッチ"], ["scan", "スキャン"], ["calc", "数量の計算"]];
 export const DEFAULT_WATCH = ["btc_jpy", "eth_jpy", "xrp_jpy", "sol_jpy"];
 export const MAX_WATCH = 20;
 export const MAX_HLINES = 20;
-// 細かい足でローソクが線に隠れないよう、初期はMA20とMA200だけ。sr=サポート/抵抗、cost=自分の建値（入力があるときだけ出る）
+// 細かい足でローソクが線に隠れないよう、初期はMA20とMA200だけ。sr=サポート/抵抗、bt=底固めのパターン、pt=チャートの形、cost=自分の建値（入力があるときだけ出る）
 export const DEFAULT_OVERLAYS = {
-  ma5: false, ma20: true, ma100: false, ma200: true, bb: false, ichi: false, ha: false, sr: true,
+  ma5: false, ma20: true, ma100: false, ma200: true, bb: false, ichi: false, ha: false, sr: true, bt: true, pt: false,
   cost: true, lvDay: false, lvWeek: false, lvMonth: false, htf: false, vprof: false, walls: false,
 };
 
@@ -43,7 +43,11 @@ export function restore(saved) {
     view: VIEWS.some(([k]) => k === s.view) ? s.view : "chart",
     basis: s.basis === "day" ? "day" : "bar",
     watchTf: TF_SEC[s.watchTf] ? s.watchTf : "1h",
-    watchMode: s.watchMode === "matrix" ? "matrix" : "list",
+    watchMode: ["matrix", "compare"].includes(s.watchMode) ? s.watchMode : "list",
+    cmpPeriod: ["1w", "1m", "3m", "1y"].includes(s.cmpPeriod) ? s.cmpPeriod : "1m",
+    scanTf: ["1h", "4h", "1d"].includes(s.scanTf) ? s.scanTf : "1d",
+    scanFilter: ["all", "buy", "sell", "bottom"].includes(s.scanFilter) ? s.scanFilter : "all",
+    scanSort: ["score_desc", "score_asc", "change_desc", "change_asc", "name"].includes(s.scanSort) ? s.scanSort : "score_desc",
     overlays,
     params: paramsFrom(s.params),
     watch,
@@ -61,7 +65,7 @@ function loadStore() {
   }
 }
 
-const SAVED_KEYS = ["pair", "tf", "sub", "view", "basis", "watchTf", "watchMode", "overlays", "params", "watch", "holdings", "hlines", "calc"];
+const SAVED_KEYS = ["pair", "tf", "sub", "view", "basis", "watchTf", "watchMode", "cmpPeriod", "scanTf", "scanFilter", "scanSort", "overlays", "params", "watch", "holdings", "hlines", "calc"];
 
 /** アプリ全体で共有する状態 */
 export const S = {

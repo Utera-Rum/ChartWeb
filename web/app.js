@@ -6,7 +6,12 @@ import { headerData, haState, haText } from "./tools.js";
 import { S, saveStore, SUBS, VIEWS } from "./state.js";
 import { $, el, pairName, coinName, tone, signed, price, fmtYen, fmtYenSigned, fmtQty, jstText } from "./dom.js";
 import { createOverlays } from "./overlays.js";
+import { createBottomLayer, FORM_COLOR, DONE_COLOR } from "./bottomlayer.js";
+import { breakdown, knownAt, scoreAt, NAMES, SCORE, CONFIRMED } from "./bottoms.js";
+import { createPatternLayer, patternFacts, shortName, STATE_TEXT, PATTERN_COLOR } from "./patternlayer.js";
 import { initWatch, renderWatch, refreshWatch, renderStrip, refreshStrip } from "./watch.js";
+import { initScan, renderScan } from "./scan.js";
+import { upcoming, jstWhen, untilText, SOON_SEC, CHECKED } from "./events.js";
 import { initPanels, renderHistory, renderHolding, renderLines, renderCalc, addLine } from "./panels.js";
 
 const JST = 9 * 3600; // チャートの時間軸はUTC表示なので、9時間足して日本時間に見せる
@@ -19,7 +24,7 @@ const SHOW_BARS = 120;
 const FIRST_PAIRS = ["btc_jpy", "eth_jpy", "xrp_jpy", "sol_jpy", "astr_jpy", "bnb_jpy", "sui_jpy", "ada_jpy"];
 const MA_COLORS = { 5: "#ffd54f", 20: "#42a5f5", 100: "#ab47bc", 200: "#ff7043" };
 // 上の段: 指標。下の段: 価格の目安線（参考。判定には使わない）
-const CHIPS = [...MA_PERIODS.map((p) => [`ma${p}`, `MA${p}`, MA_COLORS[p]]), ["bb", "BB", "#7e57c2"], ["ichi", "一目", "#4dabf7"], ["ha", "平均足", "#26a69a"], ["sr", "S/R", "#f23645"]];
+const CHIPS = [...MA_PERIODS.map((p) => [`ma${p}`, `MA${p}`, MA_COLORS[p]]), ["bb", "BB", "#7e57c2"], ["ichi", "一目", "#4dabf7"], ["ha", "平均足", "#26a69a"], ["sr", "S/R", "#f23645"], ["bt", "底固め", "#ffb74d"], ["pt", "形", "#ce93d8"]];
 const LINE_CHIPS = [["cost", "建値", "#ffb74d"], ["lvDay", "前日", "#90caf9"], ["lvWeek", "前週", "#ce93d8"], ["lvMonth", "前月", "#ffcc80"], ["htf", "上足MA", "#42a5f5"], ["vprof", "出来高帯", "#78909c"], ["walls", "板", "#26a69a"]];
 
 let drawing = false; // 「線を引く」を押して、チャートのタップを待っている
@@ -28,7 +33,7 @@ let fearGreed = null;
 
 // ---------------------------------------------------------------- チャート
 const LC = window.LightweightCharts;
-let main, sub, candleSeries, volSeries, lineSeries, subSeries, overlays, syncing = false;
+let main, sub, candleSeries, volSeries, lineSeries, subSeries, overlays, bottomLayer, patternLayer, syncing = false;
 
 const baseOptions = () => ({
   autoSize: true,
@@ -55,6 +60,8 @@ function buildCharts() {
   lineSeries.tenkan = main.addLineSeries({ ...thin, color: "#ff6b6b" });
   lineSeries.kijun = main.addLineSeries({ ...thin, color: "#4dabf7" });
   overlays = createOverlays(main, candleSeries, () => overlays.refresh());
+  bottomLayer = createBottomLayer(main, candleSeries);
+  patternLayer = createPatternLayer(main, candleSeries);
 
   // 上下のチャートの横方向（表示範囲）をそろえる
   const link = (from, to) =>
@@ -73,6 +80,13 @@ function buildCharts() {
         addLine(v);
         setDrawing(false);
       }
+      return;
+    }
+    const hit = p.point ? (bottomLayer.hitTest(p.point.x, p.point.y) ? "bottomBox" : patternLayer.hitTest(p.point.x, p.point.y) ? "patternBox" : null) : null;
+    if (hit) {
+      const box = $(hit);
+      box.open = true;
+      box.scrollIntoView({ behavior: "smooth", block: "start" });
       return;
     }
     if (!p.time || !S.candles.length) return;
@@ -219,6 +233,8 @@ function clearCharts() {
   for (const s of Object.values(lineSeries)) s.setData([]);
   for (const s of Object.values(subSeries)) s.setData([]);
   overlays.refresh(); // 足が無いので、重ねている線も消える
+  renderBottoms();
+  renderPatterns();
   autoPrice(main);
   autoPrice(sub);
   setDrawing(false);
@@ -268,6 +284,22 @@ function renderFearGreed() {
   }
 }
 
+/** 近い重要な予定（米国の金利発表・CPI。PC版と同じ日程。判定には使わない） */
+function renderEvents() {
+  const now = Date.now() / 1000;
+  const list = upcoming(now, 2);
+  const box = $("eventText");
+  if (!list.length) {
+    box.textContent = `重要な予定: 組み込みの日程（${CHECKED}時点）の先がありません`;
+    return;
+  }
+  box.replaceChildren(document.createTextNode("次の重要な予定: "),
+    ...list.flatMap((e, k) => {
+      const soon = e.ts - now <= SOON_SEC;
+      return [k ? document.createTextNode("　／　") : "", el("span", { style: soon ? { color: "#ffb74d", fontWeight: "700" } : {}, text: `${jstWhen(e.ts)} ${e.name}（${untilText(e.ts - now)}）` })];
+    }).filter(Boolean));
+}
+
 async function loadFearGreed() {
   const f = await fetchFearGreed();
   if (f) fearGreed = f; // 取り直しに失敗しても、前の値は出し続ける（2日より古くなったら消す）
@@ -314,6 +346,69 @@ function renderJudge() {
   }
 }
 
+/** チャートの形（三角保ち合い・ウェッジ・ダブルトップ／ボトム・三尊）: チャートに重ねて描き、下の欄に目安を出す */
+function renderPatterns() {
+  const on = S.overlays.pt && S.candles.length > 0;
+  const found = patternLayer.refresh(S.candles, S.d?.atr, S.nClosed, S.tf, S.pair, on);
+  $("patternBox").hidden = !on;
+  $("patternTitle").textContent = found.length ? `チャートの形（${found.map((r) => shortName(r.kind)).join("・")}）` : "チャートの形（いまは無し）";
+  const body = $("patternBody");
+  if (!found.length) {
+    body.replaceChildren(el("p", { className: "muted", text: S.nClosed < 30 ? "足が少ないので調べていません。" : "直近120本で、形は見つかりませんでした。" }));
+    return;
+  }
+  body.replaceChildren(
+    ...found.map((r) => el("div", { className: "bt" },
+      el("div", { className: "bt-head" },
+        el("span", { className: "bt-name", style: { color: r.state === "up" ? "#26a69a" : r.state === "down" ? "#ef5350" : PATTERN_COLOR }, text: r.name }),
+        el("span", { className: "bt-score", text: STATE_TEXT[r.state] }),
+      ),
+      el("p", { className: "muted", text: `${r.lean}。形の始まり ${jstText(S.candles[r.start + r.offset].time)}` }),
+      el("ul", { className: "bt-rows" }, ...patternFacts(r).map((t) => el("li", {}, el("span", { className: "v", text: "・" }), el("span", { className: "name", text: t })))),
+    )),
+  );
+}
+
+/** 底固めのパターン: チャートに重ねて描き、下の欄に状態とスコアの内訳を出す（参考。判定には使わない） */
+function renderBottoms() {
+  const sigs = bottomLayer.refresh(S.candles, S.nClosed, S.tf, S.pair, S.overlays.bt && S.candles.length > 0);
+  const box = $("bottomBox");
+  box.hidden = !S.overlays.bt || !S.candles.length;
+  const last = bottomLayer.lastI;
+  $("bottomTitle").textContent = sigs.length ? `底固めのパターン（${sigs.length}つ）` : "底固めのパターン（いまは無し）";
+  const body = $("bottomBody");
+  if (!sigs.length) {
+    body.replaceChildren(el("p", { className: "muted", text: S.nClosed < 30 ? "足が少ないので調べていません。" : "形成中・成立したばかりの形はありません。" }));
+    return;
+  }
+  body.replaceChildren(
+    ...sigs.map((g) => {
+      const done = knownAt(g, last) === CONFIRMED;
+      const sc = scoreAt(g, last);
+      const col = done ? DONE_COLOR : FORM_COLOR;
+      const facts = [`ネックライン ${price(g.neckline)}`];
+      if (g.target !== null) facts.push(`目安 ${price(g.target)}`);
+      if (g.stop !== null) facts.push(`割ったら崩れ ${price(g.stop)}`);
+      const when = done ? `成立 ${jstText(S.candles[g.detectedI].time)}` : `形が見えた足 ${jstText(S.candles[g.formingI].time)}`;
+      const hit = g.targetHitI !== null && g.targetHitI <= last ? "・目安に到達" : "";
+      return el("div", { className: "bt" },
+        el("div", { className: "bt-head" },
+          el("span", { className: "bt-name", style: { color: col }, text: `${sc >= SCORE.threshold ? "★" : ""}${NAMES[g.kind]}（${done ? "成立" : "形成中"}）` }),
+          el("span", { className: "bt-score", text: `スコア ${sc}（基準 ${SCORE.threshold}）` }),
+        ),
+        el("p", { className: "muted", text: `${when}${hit}　${facts.join("　")}` }),
+        el("ul", { className: "bt-rows" },
+          ...breakdown(g, last).map(([name, pts, desc]) => el("li", {},
+            el("span", { className: "v", text: `${pts >= 0 ? "+" : ""}${pts}` }),
+            el("span", { className: "name", text: name }),
+            el("span", { className: "why", text: desc }),
+          )),
+        ),
+      );
+    }),
+  );
+}
+
 function renderPanels() {
   renderHistory();
   renderHolding();
@@ -328,6 +423,9 @@ function render(from = 0) {
   applyMain(from);
   applySub(from);
   overlays.refresh();
+  renderEvents();
+  renderBottoms();
+  renderPatterns();
   renderHeader();
   renderJudge();
   renderPanels();
@@ -462,7 +560,8 @@ function showView(view) {
   } else if (view === "watch") {
     renderWatch();
     refreshWatch();
-  } else renderCalc();
+  } else if (view === "scan") renderScan();
+  else renderCalc();
 }
 
 function setDrawing(on) {
@@ -481,6 +580,8 @@ function chipButton([k, label, color]) {
       if (!S.candles.length) return;
       applyMain(0);
       overlays.refresh();
+      renderBottoms();
+      renderPatterns();
       overlays.loadDaily();
       if (k === "walls") overlays.pollWalls();
       if (k === "ichi") showRecent();
@@ -564,6 +665,7 @@ function start() {
   buildCharts();
   buildSub();
   initWatch({ openChart });
+  initScan(openChart);
   initPanels({
     changed: redrawExtras,
     selectBar: (i) => {

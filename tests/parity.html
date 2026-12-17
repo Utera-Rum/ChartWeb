@@ -202,6 +202,132 @@ eq("merge 同じ時刻は新しい方・時刻順", merge([bar(1), bar(3, 1)], [
   check("足が1本だけなら行を作らない", watchRow(c.slice(0, 1), "1h", p), null);
 }
 
+// ---- 底固めのパターン（chartapp の bottoms/ と突き合わせ）
+{
+  const BT = await import("../web/bottoms.js");
+  const bfx = await (await fetch("bottoms_fixture.json")).json();
+  const near = (a, b) => (a === null || b === null ? a === b : same(a, b));
+  for (const c of bfx.cases) {
+    const before = fails.length;
+    const got = BT.detectAll(c.candles, c.tf);
+    const exp = c.signals;
+    if (got.length !== exp.length) fails.push(`底 ${c.name}: 数 JS=${got.length} / Python=${exp.length}（JS=${got.map((g) => g.kind[0] + g.startI).join(",")} / Python=${exp.map((g) => g.kind[0] + g.startI).join(",")}）`);
+    for (let i = 0; i < Math.min(got.length, exp.length); i++) {
+      const g = got[i];
+      const e = exp[i];
+      const bad = [];
+      for (const k of ["kind", "state", "startI", "formingI", "formedI", "detectedI", "endedI", "targetHitI", "score", "shape"]) if (g[k] !== e[k]) bad.push(`${k} ${g[k]}≠${e[k]}`);
+      for (const k of ["neckline", "target", "stop"]) if (!near(g[k], e[k])) bad.push(`${k} ${g[k]}≠${e[k]}`);
+      const txt = (rs) => JSON.stringify(rs);
+      if (txt(g.reasons) !== txt(e.reasons)) bad.push(`reasons ${txt(g.reasons)}≠${txt(e.reasons)}`);
+      if (txt(g.shapeReasons) !== txt(e.shapeReasons)) bad.push(`shapeReasons ${txt(g.shapeReasons)}≠${txt(e.shapeReasons)}`);
+      if (txt(g.extras) !== txt(e.extras)) bad.push(`extras ${txt(g.extras)}≠${txt(e.extras)}`);
+      const pts = g.points.map((p) => [p.i, p.price, p.label]);
+      if (pts.length !== e.points.length || pts.some((p, q) => p[0] !== e.points[q][0] || !same(p[1], e.points[q][1]) || p[2] !== e.points[q][2])) bad.push("points");
+      const lns = g.lines.map((l) => [l.i1, l.p1, l.i2, l.p2, l.role]);
+      if (lns.length !== e.lines.length || lns.some((l, q) => l[0] !== e.lines[q][0] || !same(l[1], e.lines[q][1]) || l[2] !== e.lines[q][2] || !same(l[3], e.lines[q][3]) || l[4] !== e.lines[q][4])) bad.push(`lines ${txt(lns)}≠${txt(e.lines)}`);
+      const REL_FIT = 1e-6; // 丸底の曲線は最小二乗の解き方が違うので、少しゆるく
+      const close = (a, b) => Math.abs(a - b) <= REL_FIT * Math.max(1, Math.abs(a), Math.abs(b));
+      if (g.outline.length !== e.outline.length || g.outline.some((o, q) => o[0] !== e.outline[q][0] || !close(o[1], e.outline[q][1]))) bad.push("outline");
+      if (bad.length) fails.push(`底 ${c.name} [${i}] ${e.kind} ${e.startI}: ${bad.join(" / ")}`);
+    }
+    if (got.length === exp.length) {
+      for (const [li, ck] of Object.entries(c.checks)) {
+        const L = Number(li);
+        const act = BT.active(got, L, 60, 3).map((g) => got.indexOf(g));
+        if (JSON.stringify(act) !== JSON.stringify(ck.active)) fails.push(`底 ${c.name} 出すもの(${L}本目): JS=${act} / Python=${ck.active}`);
+        const sc = got.map((g) => BT.scoreAt(g, L));
+        if (JSON.stringify(sc) !== JSON.stringify(ck.scores)) fails.push(`底 ${c.name} スコア(${L}本目)がちがう`);
+        const kn = got.map((g) => BT.knownAt(g, L));
+        if (JSON.stringify(kn) !== JSON.stringify(ck.known)) fails.push(`底 ${c.name} 状態(${L}本目)がちがう`);
+      }
+    }
+    log.push(`${fails.length === before ? "PASS" : "FAIL"} 底 ${c.name}（${c.candles.length}本, ${exp.length}個）`);
+  }
+}
+
+// ---- チャートの形（chartapp の patterns.py と突き合わせ）
+{
+  const PT = await import("../web/patterns.js");
+  const { atr } = await import("../web/indicators.js");
+  const pfx = await (await fetch("patterns_fixture.json")).json();
+  const eqVal = (a, b) => (typeof a === "number" && typeof b === "number" ? same(a, b) : JSON.stringify(a) === JSON.stringify(b));
+  const deepSame = (a, b) => {
+    if (Array.isArray(a) && Array.isArray(b)) return a.length === b.length && a.every((x, i) => deepSame(x, b[i]));
+    if (a && b && typeof a === "object" && typeof b === "object") {
+      const ka = Object.keys(a).sort();
+      return JSON.stringify(ka) === JSON.stringify(Object.keys(b).sort()) && ka.every((k) => deepSame(a[k], b[k]));
+    }
+    return eqVal(a, b);
+  };
+  for (const c of pfx.cases) {
+    const before = fails.length;
+    let nPat = 0;
+    for (const e of c.ends) {
+      const cs = c.candles.slice(0, e.end);
+      const a = atr(cs.map((x) => x.high), cs.map((x) => x.low), cs.map((x) => x.close));
+      const got = PT.findAll(cs, a).map((r) => {
+        const o = { ...r };
+        for (const k of ["name", "lean", "family", "last", "keyTime"]) delete o[k];
+        o.lines = r.lines.map((ln) => ({ ...ln }));
+        return o;
+      });
+      nPat += e.found.length;
+      if (!deepSame(got, e.found)) {
+        fails.push(`形 ${c.name} ${e.end}本まで: JS=${JSON.stringify(got).slice(0, 400)} / Python=${JSON.stringify(e.found).slice(0, 400)}`);
+        if (fails.length - before > 3) break;
+      }
+    }
+    log.push(`${fails.length === before ? "PASS" : "FAIL"} 形 ${c.name}（${c.ends.length}か所, ${nPat}個）`);
+  }
+}
+
+// ---- 値動きの比べ・スキャンの並べ方・重要な予定（chartapp の compare_symbols.py / scanner.py / events.py と突き合わせ）
+{
+  const xfx = await (await fetch("extra_fixture.json")).json();
+  const CMP = await import("../web/compare.js");
+  const SC = await import("../web/scan.js");
+  const EV = await import("../web/events.js");
+  const BT = await import("../web/bottoms.js");
+  const check = (name, ok, detail = "") => {
+    if (!ok) fails.push(`${name}${detail ? `: ${detail}` : ""}`);
+    log.push(`${ok ? "PASS" : "FAIL"} ${name}`);
+  };
+  const arrSame = (a, b) => a.length === b.length && a.every((x, i) => same(x, b[i]));
+  for (const c of xfx.compare) {
+    const r = CMP.align(c.frames, c.bars);
+    const ok = JSON.stringify(r.times) === JSON.stringify(c.times) && JSON.stringify(r.dropped) === JSON.stringify(c.dropped)
+      && JSON.stringify(Object.keys(r.changes)) === JSON.stringify(Object.keys(c.changes)) && Object.keys(c.changes).every((k) => arrSame(r.changes[k], c.changes[k]));
+    const rk = CMP.ranking(r.changes);
+    const okR = rk.length === c.ranking.length && rk.every((x, i) => x[0] === c.ranking[i][0] && arrSame(x.slice(1), c.ranking[i].slice(1)));
+    check(`比べる ${c.name}（${c.times.length}本）`, ok && okR, `JS times=${r.times.length} dropped=${r.dropped} / Python times=${c.times.length} dropped=${c.dropped}`);
+  }
+  const toPair = (s) => s.replace("/", "_").toLowerCase();
+  const rows = xfx.scan.rows.map((r) => ({ ...r, pair: toPair(r.symbol), bottoms: [] }));
+  let bad = 0;
+  for (const a of xfx.scan.arranged) {
+    const got = SC.arrange(rows, a.flt, a.sort).map((r) => r.pair);
+    if (JSON.stringify(got) !== JSON.stringify(a.order.map(toPair))) {
+      bad++;
+      fails.push(`スキャンの並べ方 ${a.flt}/${a.sort}: JS=${got} / Python=${a.order}`);
+    }
+  }
+  check(`スキャンの並べ方（${xfx.scan.arranged.length}通り）`, bad === 0);
+  check("スキャンする銘柄（円建て・ステーブルコインを除く）", JSON.stringify(SC.symbolsOf(xfx.scan.symbols_in.map(toPair))) === JSON.stringify(xfx.scan.symbols_out.map(toPair)));
+  const evs = EV.builtin();
+  check("重要な予定の日程と時刻", JSON.stringify(evs.map((e) => [e.id, e.ts, e.name])) === JSON.stringify(xfx.events.map((e) => [e.id, e.ts, e.name])));
+  check("米国東部時間（夏時間の切り替えの前後）", xfx.eastern.every(([d, h, m, ts]) => EV.eastern(d, h, m) === ts), JSON.stringify(xfx.eastern.map(([d, h, m]) => EV.eastern(d, h, m))));
+  const { restore } = await import("../web/state.js");
+  const r0 = restore(null);
+  const r1 = restore({ overlays: { bt: false, pt: true }, scanTf: "4h", scanFilter: "bottom", scanSort: "name", cmpPeriod: "1y", watchMode: "compare" });
+  const r2 = restore({ overlays: { bt: "x" }, scanTf: "1m", scanFilter: "?", scanSort: 1, cmpPeriod: "5y", watchMode: "evil" });
+  check("保存: 新しい項目の初期値・引き継ぎ・壊れた値", JSON.stringify([[r0.overlays.bt, r0.overlays.pt, r0.scanTf, r0.scanFilter, r0.scanSort, r0.cmpPeriod], [r1.overlays.bt, r1.overlays.pt, r1.scanTf, r1.scanFilter, r1.scanSort, r1.cmpPeriod, r1.watchMode], [r2.overlays.bt, r2.scanTf, r2.scanFilter, r2.scanSort, r2.cmpPeriod, r2.watchMode]])
+    === JSON.stringify([[true, false, "1d", "all", "score_desc", "1m"], [false, true, "4h", "bottom", "name", "1y", "compare"], [true, "1d", "all", "score_desc", "1m", "list"]]));
+  // Python の f"{x:.1f}" と同じ丸め（ちょうど半分は偶数へ）
+  check("小数の文字（Python と同じ丸め）", JSON.stringify([BT.fmt(1.25, 1), BT.fmt(1.35, 1), BT.fmt(0.125, 2), BT.fmt(2.5, 0), BT.fmt(3.5, 0), BT.fmt(-1.25, 1), BT.fmt(0.15, 1), BT.fmt(12.345, 2)])
+    === JSON.stringify(["1.2", "1.4", "0.12", "2", "4", "-1.2", "0.1", "12.35"]));
+}
+
 const result = { ok: fails.length === 0, fails, cases: log.length };
 document.getElementById("log").textContent = log.join("\n") + "\n" + (fails.length ? fails.join("\n") : "全部一致") ;
 window.__result = result;

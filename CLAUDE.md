@@ -4,13 +4,18 @@ bitbank のチャートと売買判定を見る静的サイト（ビルドなし
 PC用の chartapp（`Z:\UlteraProjects\chartapp`）の判定ロジックを JavaScript に移したもの。
 
 ## 構成
-- `web/` … 公開する静的ファイルだけ。`app.js`(画面の組み立て・チャート・定期更新) / `overlays.js`(重ねる線・雲・出来高帯) / `watch.js`(ウォッチリスト・時間足の並び) / `panels.js`(履歴・建値・水平線・数量の計算) / `state.js`(状態と保存) / `dom.js` / `cache.js`(足の取り置き) / `indicators.js` / `signals.js` / `srlines.js` / `levels.js` / `tools.js` / `datafeed.js` / `sw.js`
-- 画面は「チャート」「ウォッチ」「数量の計算」の3つ（`showView`）。チャートが隠れている間に読み込んだときは、表示したときに `showRecent`（`pendingRecent`）
+- `web/` … 公開する静的ファイルだけ。`app.js`(画面の組み立て・チャート・定期更新) / `overlays.js`(重ねる線・雲・出来高帯) / `watch.js`(ウォッチリスト・時間足の並び) / `panels.js`(履歴・建値・水平線・数量の計算) / `state.js`(状態と保存) / `dom.js` / `cache.js`(足の取り置き) / `indicators.js` / `signals.js` / `srlines.js` / `levels.js` / `tools.js` / `datafeed.js` / `sw.js` / `bottoms.js`・`bottomlayer.js`(底固めのパターン) / `patterns.js`・`patternlayer.js`(チャートの形) / `scan.js`(全銘柄のスキャン) / `compare.js`(値動きを比べる) / `events.js`(重要な予定)
+- 画面は「チャート」「ウォッチ」「スキャン」「数量の計算」の4つ（`showView`）。チャートが隠れている間に読み込んだときは、表示したときに `showRecent`（`pendingRecent`）
 - 保存は `localStorage` の `chartweb.v1` だけ（`state.js` の `restore` が、壊れた値を読み捨てる。項目を足したら `SAVED_KEYS` と `restore` に足し、parity.html の確認も直す）。**入力した保有・線は端末の中だけ**。外へ送る処理を足さない
 - ウォッチと時間足の並びは `cache.js` の `getCandles`（300本。取り置きがあれば直近だけ取り直す。同時に3件まで）。表示している画面の分だけ取る。スコアは確定した足（チャート画面と同じ）
 - 目安の線は `overlays.js` の `refresh()` が、いまの状態から全部組み直す（線は名前で持って使い回す）。日足は30分ごとに取り直し、失敗したら2分待つ。上の時間足の移動平均は、目盛りの範囲に入れない（`autoscaleInfoProvider: () => null`）。一目の雲と価格帯別出来高は series primitive で描く。平均足を出すときは、実際の現在値の線を別に引く
 - `levels.js` と `tools.js` は chartapp の `levels.py` / `price_header.py` / `signal_history.py` / `position_size.py` / `heikin.py`、`indicators.js` の `atr` / `heikinAshi` は `indicators.py` と同じ結果にする。**どちらかを変えたら、もう片方と `make_tools_fixture.py` → `parity.html` で一致を確かめる**
 - `web/srlines.js` … **サポート／抵抗ライン**（チャートの「S/R」ボタン。初期はオン）。chartapp の `sr_lines.py` と同じ計算で、**見ている時間足に関係なく日足1500本**（`fetchHistory(pair, "1d", 1500)`）から価格帯を選び、`createPriceLine` で引く（サポート=重要は赤・その他は青、抵抗=重要はオレンジ・その他は紫。重要は太線）。日足は `overlays.js` が30分ごとに取り直し（失敗したら2分待つ）、日足が変わったときだけ線を計算し直す（`srCache`）。足が60本未満は引かない。chartapp の「毎朝の自動更新」（`tools/update_sr_lines.py`）とは別に、ブラウザが毎回計算する（PCが止まっていても動く。手で引いた線は反映されない）
+- **底固めのパターン**（`bottoms.js` = chartapp の `bottoms/` 全部。`bottomlayer.js` が描く。チャートの「底固め」= overlays.bt）と**チャートの形**（`patterns.js` = chartapp の `patterns.py`。`patternlayer.js`。「形」= overlays.pt）: 確定した足だけで、足が増えたとき・銘柄や時間足を変えたときだけ計算し直す（`refresh` のキー）。canvas に自前で描く（series primitive）。ラベルのタップ（`hitTest`）で下の欄を開く。ラベルが重なるときは `freeY` でずらす。設定は初期値だけ（PC版で変えた許容値・スコアは届かない）
+- **chartapp の `bottoms/` と `patterns.py` を変えたら、こちらも直して `make_bottoms_fixture.py` / `make_patterns_fixture.py` → `parity.html`**。最小二乗は式どおりの順で計算している（chartapp の `falling_wedge._fit` も同じ式にした。np.polyfit の誤差で水平な線が「下向き」になり、結果がずれたため）。丸底の2次の当てはめは解き方が違うので、曲線だけ 1e-6 でゆるく比べる。説明の文の小数は `bottoms.fmt`（Python と同じく、ちょうど半分は偶数へ）
+- `scan.js`（スキャン）と `compare.js`（比べる）は chartapp の `scanner.py` / `compare_symbols.py` と同じ並べ方・そろえ方（`make_extra_fixture.py`）。スキャンのスコアは確定した足（PC版は形成中の足を含む）。同時に3件まで取り、止めたら残りは取らない
+- `events.js` の日程（FOMC_DAYS・CPI_DAYS）は chartapp の `events.py` を書き写したもの。**あちらに日程を足したら、こちらも同じにして `make_extra_fixture.py`**
+- 海外との価格差は入れていない（GMOコインの外国為替の公開APIに CORS の許可が無く、ブラウザから読めない）
 - `tests/parity.html` … ブラウザで開く。`PARITY OK` がタイトルに出れば合格。JS版の計算が chartapp(Python)版と一致するか＋datafeed の部品
 - `tests/make_fixture.py` … chartapp の indicators.py / signals.py で正解データ `fixture.json` を作る（chartapp の `.venv` の python で実行）
 - `tests/make_sr_fixture.py` … chartapp の `sr_lines.py` で正解データ `sr_fixture.json` を作る（実際の日足4銘柄＋刻みの粗いデータなど11ケース。足のデータごと入れるので、テストは通信しない）

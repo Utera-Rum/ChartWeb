@@ -105,7 +105,7 @@ fieldset label { display: flex; align-items: center; gap: 8px; min-height: 36px;
 #stats .up { color: var(--up); }
 #stats .down { color: var(--down); }
 
-#views { display: grid; grid-template-columns: repeat(3, 1fr); border: 1px solid var(--line); border-radius: 10px; overflow: hidden; margin: 2px 0 6px; }
+#views { display: grid; grid-template-columns: repeat(4, 1fr); border: 1px solid var(--line); border-radius: 10px; overflow: hidden; margin: 2px 0 6px; }
 #views button, .seg button { border: 0; border-radius: 0; background: var(--panel); }
 #views button[aria-pressed="true"], .seg button[aria-pressed="true"], #watchEdit[aria-pressed="true"] { background: var(--accent); color: #fff; }
 
@@ -190,3 +190,17 @@ dd { margin: 0; font-variant-numeric: tabular-nums; }
 @media (prefers-reduced-motion: no-preference) {
   button { transition: background-color 0.12s; }
 }
+
+/* 底固めのパターンの欄 */
+.bt { border-top: 1px solid var(--line); padding: 8px 0; }
+.bt:first-child { border-top: 0; }
+.bt-head { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 12px; }
+.bt-name { font-weight: 700; }
+.bt-score { font-variant-numeric: tabular-nums; }
+.bt-rows { list-style: none; margin: 4px 0 0; padding: 0; }
+.bt-rows li { display: grid; grid-template-columns: 2.6em 1fr; gap: 0 8px; padding: 3px 0; }
+.bt-rows .v { text-align: right; font-variant-numeric: tabular-nums; font-weight: 600; }
+.bt-rows .why { grid-column: 2; color: var(--muted); font-size: 12px; }
+.bt-tag { color: #ffb74d; }
+.chart.cmp { height: 260px; margin: 4px 0 8px; }
+.cmp-row { grid-template-columns: 1fr auto; }
