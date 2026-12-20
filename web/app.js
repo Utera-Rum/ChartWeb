@@ -282,7 +282,9 @@ function renderFearGreed() {
     if (!f) continue;
     const color = f.value <= 24 ? "#ef5350" : f.value <= 44 ? "#ff9800" : f.value <= 55 ? "#8b93a7" : f.value <= 75 ? "#8bc34a" : "#26a69a";
     box.replaceChildren(document.createTextNode("恐怖・強欲指数 "), el("b", { text: `${f.value}（${f.label}）`, style: { color } }),
-      el("span", { className: "meter", "aria-hidden": "true" }, el("i", { style: { left: `${f.value}%`, background: color } })));
+      el("span", { className: "meter", "aria-hidden": "true" }, el("i", { style: { left: `${f.value}%`, background: color } })),
+      // alternative.me は、数字のすぐ横に出典を書くことを条件にしている
+      el("a", { className: "fgsrc", href: "https://alternative.me/crypto/fear-and-greed-index/", target: "_blank", rel: "noopener", text: "出典: alternative.me" }));
   }
 }
 
