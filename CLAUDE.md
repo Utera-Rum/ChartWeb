@@ -5,6 +5,7 @@ PC用の chartapp（`Z:\UlteraProjects\chartapp`）の判定ロジックを Java
 
 ## 構成
 - `web/` … 公開する静的ファイルだけ。`app.js`(画面の組み立て・チャート・定期更新) / `overlays.js`(重ねる線・雲・出来高帯) / `watch.js`(ウォッチリスト・時間足の並び) / `panels.js`(履歴・建値・水平線・数量の計算) / `state.js`(状態と保存) / `dom.js` / `cache.js`(足の取り置き) / `indicators.js` / `signals.js` / `srlines.js` / `levels.js` / `tools.js` / `datafeed.js` / `sw.js` / `bottoms.js`・`bottomlayer.js`(底固めのパターン) / `patterns.js`・`patternlayer.js`(チャートの形) / `scan.js`(全銘柄のスキャン) / `compare.js`(値動きを比べる) / `events.js`(重要な予定) / `bottomwatch.js`(形成中の底固めの帯・銘柄の一覧の印)
+- **配布用**（`web/edition.js`）: `window.CHARTWEB_EDITION = "public"` のときだけ、売買判定とサイン（判定・スコア・▲▼・時間足の並び・シグナルの履歴・⚙の判定の設定・ウォッチの判定と推移・時間足を並べる・スキャン）を外す。`<html>` に `.public` を付けて style.css で隠し、`state.js` の SUBS・VIEWS から抜く。底固めとチャートの形は残す。公開サイトは印を入れないので全部入り。印は配布パッケージ（`Z:\配布パッケージ\_作成ツール\make_packages.py` の app_chartweb）が index.html に入れる。判定に関わる画面を足したら、ここも合わせる
 - 画面は「チャート」「ウォッチ」「スキャン」「数量の計算」の4つ（`showView`）。チャートが隠れている間に読み込んだときは、表示したときに `showRecent`（`pendingRecent`）
 - 保存は `localStorage` の `chartweb.v1` だけ（`state.js` の `restore` が、壊れた値を読み捨てる。項目を足したら `SAVED_KEYS` と `restore` に足し、parity.html の確認も直す）。**入力した保有・線は端末の中だけ**。外へ送る処理を足さない
 - ウォッチと時間足の並びは `cache.js` の `getCandles`（300本。取り置きがあれば直近だけ取り直す。同時に3件まで）。表示している画面の分だけ取る。スコアは確定した足（チャート画面と同じ）

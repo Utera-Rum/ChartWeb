@@ -3,6 +3,7 @@
 
 import { compute } from "./indicators.js";
 import { evaluate, verdict, activeRules } from "./signals.js";
+import { SIGNALS } from "./edition.js";
 import { TIMEFRAMES, TF_SEC } from "./datafeed.js";
 import { direction } from "./tools.js";
 import { getCandles, peek } from "./cache.js";
@@ -249,6 +250,7 @@ export function renderStrip() {
 }
 
 export async function refreshStrip() {
+  if (!SIGNALS) return; // 配布用は時間足の並び（スコア）を出さない
   renderStrip();
   if (S.view !== "chart" || document.hidden) return;
   const pair = S.pair;

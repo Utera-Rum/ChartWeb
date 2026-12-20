@@ -59,13 +59,13 @@
   <details id="bottomBox" class="panel" hidden>
     <summary id="bottomTitle">底固めのパターン</summary>
     <div id="bottomBody"></div>
-    <p class="muted">PC版と同じ計算です（確定した足で調べます。設定は初期値）。参考の表示で、判定のスコアには使いません。★はスコア70以上。</p>
+    <p class="muted" id="bottomNote">PC版と同じ計算です（確定した足で調べます。設定は初期値）。参考の表示で、判定のスコアには使いません。★はスコア70以上。</p>
   </details>
 
   <details id="patternBox" class="panel" hidden>
     <summary id="patternTitle">チャートの形</summary>
     <div id="patternBody"></div>
-    <p class="muted">PC版・Discord の「相場の解説」と同じ計算です（確定した足の直近120本）。線の引き方は機械的で、人が引く線と少しずれることがあります。参考の表示で、判定には使いません。</p>
+    <p class="muted" id="patternNote">PC版・Discord の「相場の解説」と同じ計算です（確定した足の直近120本）。線の引き方は機械的で、人が引く線と少しずれることがあります。参考の表示で、判定には使いません。</p>
   </details>
 
   <details id="historyBox" class="panel">
@@ -122,7 +122,7 @@
     <button type="button" id="watchEdit">外す銘柄を選ぶ</button>
   </div>
   <p id="watchStatus" class="muted" role="status"></p>
-  <p class="muted">スコアと判定は、確定した足で出します（⚙の設定を使います）。行をタップするとチャートを開きます。通知はありません（通知は PC版・Discord で）。</p>
+  <p class="muted" id="watchNote">スコアと判定は、確定した足で出します（⚙の設定を使います）。行をタップするとチャートを開きます。通知はありません（通知は PC版・Discord で）。</p>
 </main>
 
 <main id="view-scan" hidden>
@@ -170,7 +170,7 @@
 <footer>
   <div id="status" role="status"></div>
   <p class="legend">S/R の線（日足から自動で計算）: <span style="color:#f23645">■</span>重要なサポート <span style="color:#2962ff">■</span>サポート <span style="color:#ff9800">■</span>重要な抵抗 <span style="color:#7e57c2">■</span>抵抗</p>
-  <p>データ: bitbank 公開API（遅延・欠けがあり得ます）。恐怖・強欲指数: alternative.me（暗号資産全体。判定には使いません）。売買判定と目安の線は参考で、投資の助言ではありません。</p>
+  <p id="footNote">データ: bitbank 公開API（遅延・欠けがあり得ます）。恐怖・強欲指数: alternative.me（暗号資産全体。判定には使いません）。売買判定と目安の線は参考で、投資の助言ではありません。</p>
 </footer>
 
 <dialog id="dlg">

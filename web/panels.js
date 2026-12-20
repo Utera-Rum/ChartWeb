@@ -1,6 +1,7 @@
 // チャートの下の開閉パネル（シグナルの履歴・自分の建値と損益・自分で引いた線）と、「数量の計算」の画面
 
 import { fmtPrice } from "./datafeed.js";
+import { SIGNALS } from "./edition.js";
 import { costLevels } from "./levels.js";
 import { signalHistory, summarize, positionSize, atrStop, SizeError } from "./tools.js";
 import { S, saveStore, MAX_HLINES } from "./state.js";
@@ -14,7 +15,7 @@ const cls = (v, side) => (v === null ? "zero" : tone(v * side)); // 売りは、
 
 export function renderHistory() {
   const box = $("historyBox");
-  if (!box.open) return; // 開いているときだけ作る
+  if (!box.open || !SIGNALS) return; // 開いているときだけ作る（配布用は出さない）
   const body = $("historyBody");
   if (!S.ev || !S.candles.length) {
     body.replaceChildren(el("p", { className: "muted", text: "読み込み中…" }));

@@ -4,6 +4,7 @@ import { RULES, defaultParams, paramsFrom, activeRules, evaluate, explain, verdi
 import { TIMEFRAMES, TF_SEC, HISTORY_N, fetchHistory, fetchLatest, fetchTickers, fetchFearGreed, merge, changedFrom, fmtPrice } from "./datafeed.js";
 import { headerData, haState, haText } from "./tools.js";
 import { S, saveStore, SUBS, VIEWS } from "./state.js";
+import { SIGNALS, applyPublicText } from "./edition.js";
 import { $, el, pairName, coinName, tone, signed, price, fmtYen, fmtYenSigned, fmtQty, jstText } from "./dom.js";
 import { createOverlays } from "./overlays.js";
 import { createBottomLayer, FORM_COLOR, DONE_COLOR } from "./bottomlayer.js";
@@ -135,9 +136,9 @@ function applyMain(from = 0) {
     if (from === 0) seriesOf(k).setData(pts);
     else for (const p of pts) seriesOf(k).update(p);
   }
-  // 売買シグナルの印（確定した足だけ）
+  // 売買シグナルの印（確定した足だけ。配布用は出さない）
   const marks = [];
-  for (let i = 0; i < S.nClosed; i++) {
+  for (let i = 0; SIGNALS && i < S.nClosed; i++) {
     const s = S.ev.signal[i];
     if (s) marks.push({ time: S.candles[i].time + JST, position: s > 0 ? "belowBar" : "aboveBar", shape: s > 0 ? "arrowUp" : "arrowDown", color: s > 0 ? "#26a69a" : "#ef5350" });
   }
@@ -331,8 +332,9 @@ function renderJudge() {
   $("lastSig").textContent = ls ? `直近のシグナル: ${ls.dir > 0 ? "買い" : "売り"} ${jstText(S.candles[ls.index].time)}（${S.nClosed - 1 - ls.index}本前）` : "直近のシグナル: なし";
   // 平均足の状態（判定には使わない）。足を選んでいないときは、形成中の足まで含めた「いま」の状態
   $("haText").textContent = haText(haState(S.d, S.sel ?? S.candles.length - 1)) || "";
-  $("detailTitle").textContent = `判定の内訳（${jstText(S.candles[i].time)} の足${S.sel === null ? "・最新の確定足" : ""}）`;
+  $("detailTitle").textContent = `${SIGNALS ? "判定の内訳" : "足の状態"}（${jstText(S.candles[i].time)} の足${S.sel === null ? "・最新の確定足" : ""}）`;
   $("latestBtn").hidden = S.sel === null;
+  if (!SIGNALS) return; // 配布用は判定の内訳を出さない
 
   const rows = explain(S.d, S.ev, i, S.params);
   if (!rows.length) list.append(el("li", {}, el("span", { className: "empty", text: "使うルールが選ばれていません（⚙で選べます）" })));
@@ -660,6 +662,7 @@ function start() {
     setStatus("チャートの部品を読み込めませんでした。通信を確認して、再読み込みしてください", true);
     return;
   }
+  applyPublicText();
   refreshPairLabels();
   buildViews();
   buildTfs();
@@ -686,7 +689,7 @@ function start() {
     saveStore();
     renderHeader();
   });
-  $("settingsBtn").addEventListener("click", openSettings);
+  if (SIGNALS) $("settingsBtn").addEventListener("click", openSettings);
   $("cancelBtn").addEventListener("click", () => $("dlg").close());
   $("resetBtn").addEventListener("click", () => {
     const d = defaultParams();

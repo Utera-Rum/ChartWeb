@@ -3,10 +3,12 @@
 
 import { TF_SEC } from "./datafeed.js";
 import { paramsFrom } from "./signals.js";
+import { SIGNALS } from "./edition.js";
 
 export const STORE_KEY = "chartweb.v1";
-export const SUBS = [["rsi", "RSI"], ["macd", "MACD"], ["score", "スコア"]];
-export const VIEWS = [["chart", "チャート"], ["watch", "ウォッチ"], ["scan", "スキャン"], ["calc", "数量の計算"]];
+// 配布用（edition.js）は、スコアの下のチャートとスキャンの画面を出さない
+export const SUBS = [["rsi", "RSI"], ["macd", "MACD"], ["score", "スコア"]].filter(([k]) => SIGNALS || k !== "score");
+export const VIEWS = [["chart", "チャート"], ["watch", "ウォッチ"], ["scan", "スキャン"], ["calc", "数量の計算"]].filter(([k]) => SIGNALS || k !== "scan");
 export const DEFAULT_WATCH = ["btc_jpy", "eth_jpy", "xrp_jpy", "sol_jpy"];
 export const MAX_WATCH = 20;
 export const MAX_HLINES = 20;
@@ -43,7 +45,7 @@ export function restore(saved) {
     view: VIEWS.some(([k]) => k === s.view) ? s.view : "chart",
     basis: s.basis === "day" ? "day" : "bar",
     watchTf: TF_SEC[s.watchTf] ? s.watchTf : "1h",
-    watchMode: ["matrix", "compare"].includes(s.watchMode) ? s.watchMode : "list",
+    watchMode: (SIGNALS ? ["matrix", "compare"] : ["compare"]).includes(s.watchMode) ? s.watchMode : "list",
     cmpPeriod: ["1w", "1m", "3m", "1y"].includes(s.cmpPeriod) ? s.cmpPeriod : "1m",
     scanTf: ["1h", "4h", "1d"].includes(s.scanTf) ? s.scanTf : "1d",
     scanFilter: ["all", "buy", "sell", "bottom"].includes(s.scanFilter) ? s.scanFilter : "all",
