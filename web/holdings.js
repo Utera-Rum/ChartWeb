@@ -4,6 +4,7 @@
 
 import { S } from "./state.js";
 import { $, el, pairName, coinName, tone, signed, price, fmtYen, fmtYenSigned, fmtQty } from "./dom.js";
+import { isIOS, buildHoldPdf, sharePdf } from "./holdpdf.js";
 
 let hooks = { openChart: () => {} };
 
@@ -78,8 +79,30 @@ export function renderHoldings() {
   $("holdStamp").textContent = `${stampText()} 時点（価格は bitbank の最終取引価格）`;
 }
 
+// iPhone・iPad: ホーム画面から開くと window.print() が何も起きないので、PDF をその場で作って共有シートへ
+function sharedPdf() {
+  const s = summarizeHoldings(S.holdings, S.tickers);
+  const now = new Date();
+  const name = `${pdfTitle(now)}.pdf`;
+  let bytes;
+  try {
+    bytes = buildHoldPdf(s, `${stampText(now)}`, pdfTitle(now));
+  } catch (e) {
+    $("holdMsgPdf").textContent = `PDF を作れませんでした: ${e.message}`;
+    return;
+  }
+  $("holdMsgPdf").textContent = "";
+  sharePdf(bytes, name).then((how) => {
+    if (how === "download") $("holdMsgPdf").textContent = `${name} を書き出しました。`;
+  });
+}
+
 function printPdf() {
   renderHoldings();
+  if (isIOS()) {
+    sharedPdf();
+    return;
+  }
   const before = document.title;
   let started = false;
   const start = () => (started = true);

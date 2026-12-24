@@ -202,6 +202,24 @@ eq("merge 同じ時刻は新しい方・時刻順", merge([bar(1), bar(3, 1)], [
     check("保有の合計: 入力なし・価格なし", [e.rows, e.total.value, e.total.pct, summarizeHoldings(H, []).total.missing.length], [[], 0, null, 4]);
     check("保有の PDF の名前", pdfTitle(new Date(2026, 11, 4, 9, 5)), "保有_20261204_0905");
     check("保有の画面を覚える", restore({ view: "hold" }).view, "hold");
+    const P = await import("../web/holdpdf.js");
+    check("保有の PDF: ページの分け方", [P.paginate(0), P.paginate(5), P.paginate(16), P.paginate(17), P.paginate(60).length], [[[0, 0]], [[0, 5]], [[0, 16]], [[0, 16], [16, 17]], 4]);
+    check("iPhone・iPad の見分け", [
+      P.isIOS({ userAgent: "Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X)", platform: "iPhone", maxTouchPoints: 5 }),
+      P.isIOS({ userAgent: "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7)", platform: "MacIntel", maxTouchPoints: 5 }),
+      P.isIOS({ userAgent: "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7)", platform: "MacIntel", maxTouchPoints: 0 }),
+      P.isIOS({ userAgent: "Mozilla/5.0 (Linux; Android 14)", platform: "Linux armv8l", maxTouchPoints: 5 }),
+      P.isIOS({ userAgent: "Mozilla/5.0 (Windows NT 10.0; Win64; x64)", platform: "Win32", maxTouchPoints: 0 })], [true, true, false, false, false]);
+    {
+      const fake = { bytes: new Uint8Array([0xff, 0xd8, 1, 2, 3, 0xff, 0xd9]), w: 10, h: 14 };
+      const pdf = P.jpegPagesToPdf([fake, fake], "保有_テスト");
+      const t = new TextDecoder("latin1").decode(pdf);
+      const xref = Number(t.match(/startxref\n(\d+)/)[1]);
+      const offs = [...t.slice(xref).matchAll(/(\d{10}) 00000 n/g)].map((m) => Number(m[1]));
+      const objsOk = offs.every((o, i) => t.slice(o).startsWith(`${i + 1} 0 obj`));
+      check("保有の PDF: 作りが正しい（ページ数・A4・目次の位置）", [t.startsWith("%PDF-1.4"), t.endsWith("%%EOF\n"), /\/Count 2/.test(t), (t.match(/\/MediaBox \[0 0 595.28 841.89\]/g) || []).length, t.slice(xref, xref + 4), offs.length, objsOk, /\/Title <FEFF4FDD6709005F30C630B930C8>/.test(t)],
+        [true, true, true, 2, "xref", 9, true, true]);
+    }
   }
   check("ウォッチは20銘柄まで・空にもできる", [restore({ watch: Array.from({ length: 30 }, (_, i) => `c${i}x_jpy`) }).watch.length, restore({ watch: [] }).watch], [20, []]);
   check("入力の数字（カンマ・円・全角）", ["9,400,000", "￥1,200円", "０．０５", " 3 ", "", "abc", "-1", "0", "1e3"].map((t) => { const v = parseNumber(t); return Number.isNaN(v) ? null : v; }), [9400000, 1200, 0.05, 3, null, null, null, null, 1000]);
