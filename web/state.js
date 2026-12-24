@@ -8,7 +8,7 @@ import { SIGNALS } from "./edition.js";
 export const STORE_KEY = "chartweb.v1";
 // 配布用（edition.js）は、スコアの下のチャートとスキャンの画面を出さない
 export const SUBS = [["rsi", "RSI"], ["macd", "MACD"], ["score", "スコア"]].filter(([k]) => SIGNALS || k !== "score");
-export const VIEWS = [["chart", "チャート"], ["watch", "ウォッチ"], ["scan", "スキャン"], ["calc", "数量の計算"]].filter(([k]) => SIGNALS || k !== "scan");
+export const VIEWS = [["chart", "チャート"], ["watch", "ウォッチ"], ["hold", "保有"], ["scan", "スキャン"], ["calc", "数量の計算"]].filter(([k]) => SIGNALS || k !== "scan");
 export const DEFAULT_WATCH = ["btc_jpy", "eth_jpy", "xrp_jpy", "sol_jpy"];
 export const MAX_WATCH = 20;
 export const MAX_HLINES = 20;

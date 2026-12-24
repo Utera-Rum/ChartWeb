@@ -15,6 +15,7 @@ import { initScan, renderScan } from "./scan.js";
 import { initBottomWatch, sweep as sweepBottoms, foundNow as bottomsFound, markOf } from "./bottomwatch.js";
 import { upcoming, jstWhen, untilText, SOON_SEC, CHECKED } from "./events.js";
 import { initPanels, renderHistory, renderHolding, renderLines, renderCalc, addLine } from "./panels.js";
+import { initHoldings, renderHoldings } from "./holdings.js";
 
 const JST = 9 * 3600; // チャートの時間軸はUTC表示なので、9時間足して日本時間に見せる
 const POLL_MS = 15000;
@@ -484,6 +485,7 @@ async function poll() {
     if (tickers) {
       S.tickers = tickers;
       refreshPairLabels();
+      if (S.view === "hold") renderHoldings();
     }
     const next = merge(S.candles, latest);
     const from = changedFrom(S.candles, next);
@@ -566,7 +568,8 @@ function showView(view) {
   } else if (view === "watch") {
     renderWatch();
     refreshWatch();
-  } else if (view === "scan") renderScan();
+  } else if (view === "hold") renderHoldings();
+  else if (view === "scan") renderScan();
   else renderCalc();
 }
 
@@ -672,6 +675,7 @@ function start() {
   buildCharts();
   buildSub();
   initWatch({ openChart });
+  initHoldings({ openChart });
   initScan(openChart);
   initBottomWatch(openChart, refreshPairLabels);
   initPanels({
@@ -727,6 +731,7 @@ function start() {
       S.tickers = t;
       refreshPairLabels();
       if (S.view === "watch") renderWatch();
+      if (S.view === "hold") renderHoldings();
       sweepBottoms(); // 形成中の底固めを、裏で全銘柄について調べる（15分ごとに調べ直す）
     })
     .catch(() => {})

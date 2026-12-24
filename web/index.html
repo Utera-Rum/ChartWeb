@@ -125,6 +125,21 @@
   <p class="muted" id="watchNote">スコアと判定は、確定した足で出します（⚙の設定を使います）。行をタップするとチャートを開きます。通知はありません（通知は PC版・Discord で）。</p>
 </main>
 
+<main id="view-hold" hidden>
+  <h2>保有の合計</h2>
+  <p class="print-only muted">ChartWeb　入力した保有の評価額と損益</p>
+  <div id="holdSummary" class="result"></div>
+  <div class="hold-wrap"><table id="holdTable" class="htable"></table></div>
+  <p id="holdStamp" class="muted"></p>
+  <div class="row no-print">
+    <button type="button" id="holdPdf">PDFに出力…</button>
+    <span class="grow"></span>
+  </div>
+  <p class="muted no-print">「PDFに出力…」を押すと印刷の画面が開きます。送り先で「PDFに保存」（iPhone は共有 →「ファイルに保存」）を選ぶと、A4 の PDF になります。</p>
+  <p class="print-only muted">手数料は含みません。参考の表示で、投資の助言ではありません。</p>
+  <p class="muted no-print">チャートの下の「自分の建値と損益」で入れた銘柄を、全部まとめて出します。行をタップすると、その銘柄のチャートを開きます（入力の変更もそこで）。手数料は含みません。数字はこの端末のブラウザの中だけにあり、どこへも送りません。</p>
+</main>
+
 <main id="view-scan" hidden>
   <h2>全銘柄のスキャン</h2>
   <div class="toolbar">

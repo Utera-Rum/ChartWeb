@@ -188,6 +188,21 @@ eq("merge 同じ時刻は新しい方・時刻順", merge([bar(1), bar(3, 1)], [
   check("以前の版の保存 → 引き継ぐ", [old.pair, old.tf, old.sub, old.overlays.ma5, old.overlays.sr, old.params.buyTh, old.watch.length], ["sol_jpy", "4h", "macd", true, true, 4, 4]);
   const bad = restore({ pair: "<img>", tf: "9h", view: "x", watch: ["btc_jpy", "btc_jpy", 5, "evil/..", "eth_jpy"], holdings: { btc_jpy: { qty: -1, avg: 5 }, eth_jpy: { qty: "1", avg: 5 }, xrp_jpy: { qty: 2, avg: 100 }, bad: { qty: 1, avg: 1 } }, hlines: { btc_jpy: [100, -5, "a", null, 200], x: [1] }, overlays: { ha: "yes" }, calc: { capital: 5, risk: -1, leverage: "2" } });
   check("壊れた保存は読み捨てる", [bad.pair, bad.tf, bad.view, bad.watch, bad.holdings, bad.hlines, bad.overlays.ha, bad.calc], ["btc_jpy", "1h", "chart", ["btc_jpy", "eth_jpy"], { xrp_jpy: { qty: 2, avg: 100 } }, { btc_jpy: [100, 200] }, false, { capital: 5 }]);
+  {
+    const { summarizeHoldings, pdfTitle } = await import("../web/holdings.js");
+    const H = { btc_jpy: { qty: 0.01, avg: 8000000 }, xrp_jpy: { qty: 100, avg: 150 }, sol_jpy: { qty: 2, avg: 9000 }, ada_jpy: { qty: 10, avg: 50 } };
+    const T = [{ pair: "btc_jpy", last: 7800000 }, { pair: "xrp_jpy", last: 120 }, { pair: "sol_jpy", last: 9900 }, { pair: "eth_jpy", last: 1 }];
+    const r = summarizeHoldings(H, T);
+    const rnd = (v) => (v === null ? null : Math.round(v * 100) / 100);
+    check("保有の合計: 並び（評価額の大きい順・価格なしは最後）", r.rows.map((x) => x.pair), ["btc_jpy", "sol_jpy", "xrp_jpy", "ada_jpy"]);
+    check("保有の合計: 1銘柄ずつ", r.rows.map((x) => [rnd(x.value), rnd(x.pnl), rnd(x.pct), rnd(x.share)]),
+      [[78000, -2000, -2.5, 71.04], [19800, 1800, 10, 18.03], [12000, -3000, -20, 10.93], [null, null, null, null]]);
+    check("保有の合計: 合計（価格なしは入れない）", [rnd(r.total.value), rnd(r.total.cost), rnd(r.total.pnl), rnd(r.total.pct), r.total.n, r.total.missing], [109800, 113000, -3200, -2.83, 3, ["ada_jpy"]]);
+    const e = summarizeHoldings({}, T);
+    check("保有の合計: 入力なし・価格なし", [e.rows, e.total.value, e.total.pct, summarizeHoldings(H, []).total.missing.length], [[], 0, null, 4]);
+    check("保有の PDF の名前", pdfTitle(new Date(2026, 11, 4, 9, 5)), "保有_20261204_0905");
+    check("保有の画面を覚える", restore({ view: "hold" }).view, "hold");
+  }
   check("ウォッチは20銘柄まで・空にもできる", [restore({ watch: Array.from({ length: 30 }, (_, i) => `c${i}x_jpy`) }).watch.length, restore({ watch: [] }).watch], [20, []]);
   check("入力の数字（カンマ・円・全角）", ["9,400,000", "￥1,200円", "０．０５", " 3 ", "", "abc", "-1", "0", "1e3"].map((t) => { const v = parseNumber(t); return Number.isNaN(v) ? null : v; }), [9400000, 1200, 0.05, 3, null, null, null, null, 1000]);
   check("価格の丸め", [roundPrice(9655902.4), roundPrice(12.3456), roundPrice(0.694123)], [9655902, 12.35, 0.6941]);

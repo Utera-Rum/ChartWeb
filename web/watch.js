@@ -9,6 +9,7 @@ import { direction } from "./tools.js";
 import { getCandles, peek } from "./cache.js";
 import { renderCompare, refreshCompare, MAX_SYMBOLS as CMP_MAX } from "./compare.js";
 import { S, saveStore, MAX_WATCH } from "./state.js";
+import { summarizeHoldings } from "./holdings.js";
 import { $, el, pairName, tone, signed, price, fmtYen, fmtYenSigned } from "./dom.js";
 
 const BARS = 300; // 200MAが十分に出て、EMAの初期値の影響も消える本数
@@ -85,30 +86,18 @@ const holdingPnl = (pair, last) => {
 
 function renderTotal() {
   const box = $("watchTotal");
-  const pairs = Object.keys(S.holdings);
-  if (!pairs.length) {
+  const { rows, total } = summarizeHoldings(S.holdings, S.tickers); // 「保有」の画面と同じ計算
+  if (!rows.length) {
     box.hidden = true;
     return;
-  }
-  let value = 0;
-  let cost = 0;
-  const missing = [];
-  for (const p of pairs) {
-    const last = S.tickers.find((t) => t.pair === p)?.last;
-    if (!last) {
-      missing.push(pairName(p));
-      continue;
-    }
-    value += S.holdings[p].qty * last;
-    cost += S.holdings[p].qty * S.holdings[p].avg;
   }
   box.hidden = false;
   box.replaceChildren(
     el("span", { className: "muted", text: "入力した保有の合計" }),
-    el("b", { text: fmtYen(value) }),
-    el("span", { className: tone(value - cost), text: cost ? `${fmtYenSigned(value - cost)}（${signed(((value - cost) / cost) * 100, 1)}%）` : "" }),
+    el("b", { text: fmtYen(total.value) }),
+    el("span", { className: tone(total.pnl), text: total.cost ? `${fmtYenSigned(total.pnl)}（${signed(total.pct, 1)}%）` : "" }),
   );
-  if (missing.length) box.append(el("span", { className: "muted", text: `（価格が取れない分は除く: ${missing.join("、")}）` }));
+  if (total.missing.length) box.append(el("span", { className: "muted", text: `（価格が取れない分は除く: ${total.missing.map(pairName).join("、")}）` }));
 }
 
 function listRow(pair) {
